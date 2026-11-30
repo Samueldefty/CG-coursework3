@@ -1,0 +1,49 @@
+window:
+  initialWidth: 1280
+  initialHeight: 720
+camera:
+  fov: 60
+  nearDist: 0.3
+  farDist: 300
+cameraFile: "assets/cw3/shading1.camera"
+scene:
+  baseSceneOBJ: "assets/cw3/shading1d.obj"
+  defaultVertShader: "assets/shaders/default.vert"
+  defaultFragShader: "assets/shaders/default.frag"
+  sceneAmbient:
+    x: 0.1
+    y: 0.1
+    z: 0.1
+  sunDirection:
+    x: 0.57735
+    y: 0.57735
+    z: 0.57735
+  sunColor:
+    x: 1.0
+    y: 1.0
+    z: 1.0
+  extraOBJ:
+  instances:
+  lights:
+  customModel:
+    position: 
+      x: -57.6980
+      y: -0.9709
+      z: 13.3198
+    rotationX: 0.0
+    rotationY: 0.0
+    rotationZ: 0.0
+  skybox: [ "assets/cw3/defaultSky_px.png", "assets/cw3/defaultSky_nx.png", "assets/cw3/defaultSky_py.png", "assets/cw3/defaultSky_ny.png", "assets/cw3/defaultSky_pz.png", "assets/cw3/defaultSky_nz.png" ]
+  nightbox: [ "assets/cw3/nightSky_px.png", "assets/cw3/nightSky_nx.png", "assets/cw3/nightSky_py.png", "assets/cw3/nightSky_ny.png", "assets/cw3/nightSky_pz.png", "assets/cw3/nightSky_nz.png" ]
+features:
+  skybox: false
+  reflections: false
+  dayNightCycle: false
+  customModel: false
+  dynamicReflections: false
+  waterReflections: false
+
+
+
+
+

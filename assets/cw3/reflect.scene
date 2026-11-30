@@ -1,0 +1,57 @@
+window:
+  initialWidth: 1280
+  initialHeight: 720
+camera:
+  fov: 60
+  nearDist: 0.3
+  farDist: 300
+scene:
+  baseSceneOBJ: "assets/cw3/plane.obj"
+  defaultVertShader: "assets/shaders/default.vert"
+  defaultFragShader: "assets/shaders/default.frag"
+  sceneAmbient:
+    x: 0.0
+    y: 0.0
+    z: 0.0
+  sunDirection:
+    x: -0.57735026918963
+    y: 0.57735026918963
+    z: -0.57735026918963
+  sunColor:
+    x: 0.0
+    y: 0.0
+    z: 0.0
+  extraOBJ:
+    - "assets/cw3/sphere.obj"
+  instances:
+    - extraObjectIndex: 0
+      position: 
+        x: 0.0
+        y: 2.0
+        z: 0.0
+      rotationX: 0.0
+      rotationY: 0.0
+      rotationZ: 0.0
+  lights:
+  customModel:
+    position: 
+      x: -57.6980
+      y: -0.9709
+      z: 13.3198
+    rotationX: 0.0
+    rotationY: 0.0
+    rotationZ: 0.0
+  skybox: [ "assets/cw3/test128_px.png", "assets/cw3/test128_nx.png", "assets/cw3/test128_py.png", "assets/cw3/test128_ny.png", "assets/cw3/test128_pz.png", "assets/cw3/test128_nz.png" ]
+  nightbox: [ "assets/cw3/test128_px.png", "assets/cw3/test128_nx.png", "assets/cw3/test128_py.png", "assets/cw3/test128_ny.png", "assets/cw3/test128_pz.png", "assets/cw3/test128_nz.png" ]
+features:
+  skybox: true
+  reflections: true
+  dayNightCycle: false
+  customModel: false
+  dynamicReflections: false
+  waterReflections: false
+
+
+
+
+

@@ -1,0 +1,4 @@
+There are minor changes to the original rapidobj
+
+- Fix warnings on unused variables (GCC)
+- Fix deprecation of space between quotes and suffix for literal operator

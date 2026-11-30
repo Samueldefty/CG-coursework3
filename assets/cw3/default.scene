@@ -1,0 +1,105 @@
+window:
+  initialWidth: 1280
+  initialHeight: 720
+camera:
+  fov: 60
+  nearDist: 0.3
+  farDist: 300
+scene:
+  baseSceneOBJ: "assets/cw3/parlahti.obj"
+  defaultVertShader: "assets/shaders/default.vert"
+  defaultFragShader: "assets/shaders/default.frag"
+  sceneAmbient:
+    x: 0.1
+    y: 0.1
+    z: 0.1
+  sunDirection:
+    x: -0.57735026918963
+    y: 0.57735026918963
+    z: -0.57735026918963
+  sunColor:
+    x: 1.0
+    y: 1.0
+    z: 1.0
+  extraOBJ:
+    - "assets/cw3/car.obj"
+  instances:
+    - extraObjectIndex: 0
+      position: 
+        x: -56.3418
+        y: -0.9709
+        z: 13.3186
+      rotationX: 0.0
+      rotationY: -3.92699
+      rotationZ: 0.0
+    - extraObjectIndex: 0
+      position: 
+        x: -22.4527
+        y: -0.9709
+        z: -3.5479
+      rotationX: 0.0
+      rotationY: -0.7854
+      rotationZ: 0.0
+    - extraObjectIndex: 0
+      position: 
+        x: -15.40048
+        y: -0.2447
+        z: -74.46
+      rotationX: 0.7854
+      rotationY: 0.7854
+      rotationZ: 0.0
+  lights:
+    - position:
+        x: -56.168
+        y: -0.8393
+        z: 12.8975
+      color:
+        x: 0.6
+        y: 0.6
+        z: 0.2
+    - position:
+        x: -55.979
+        y: -0.8393
+        z: 13.006
+      color:
+        x: 0.6
+        y: 0.6
+        z: 0.2
+    - position:
+        x: -56.841
+        y: -0.8393
+        z: 13.555
+      color:
+        x: 0.8
+        y: 0.2
+        z: 0.2
+    - position:
+        x: -56.648
+        y: -0.8393
+        z: 13.718
+      color:
+        x: 0.8
+        y: 0.2
+        z: 0.2
+  customModel:
+    position: 
+      x: -57.6980
+      y: -0.9709
+      z: 13.3198
+    rotationX: 0.0
+    rotationY: 0.0
+    rotationZ: 0.0
+  skybox: [ "assets/cw3/defaultSky_px.png", "assets/cw3/defaultSky_nx.png", "assets/cw3/defaultSky_py.png", "assets/cw3/defaultSky_ny.png", "assets/cw3/defaultSky_pz.png", "assets/cw3/defaultSky_nz.png" ]
+  nightbox: [ "assets/cw3/nightSky_px.png", "assets/cw3/nightSky_nx.png", "assets/cw3/nightSky_py.png", "assets/cw3/nightSky_ny.png", "assets/cw3/nightSky_pz.png", "assets/cw3/nightSky_nz.png" ]
+features:
+  skybox: true
+  reflections: true
+  dayNightCycle: true
+  customModel: true
+  dynamicReflections: true
+  waterReflections: true
+
+
+
+
+
