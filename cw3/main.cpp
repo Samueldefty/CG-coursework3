@@ -21,6 +21,11 @@
 #include "camera.hpp"
 #include "runconfig.hpp"
 
+#include <rapidobj/rapidobj.hpp>
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
+#include "stb_image.h"
 
 namespace
 {
@@ -145,6 +150,11 @@ int main( int aArgc, char* aArgv[] ) try
 
 	// TODO: global GL setup goes here
 
+	glEnable( GL_DEPTH_TEST );
+	glEnable( GL_FRAMEBUFFER_SRGB );
+	glEnable( GL_TEXTURE_CUBE_MAP_SEAMLESS );
+	glEnable( GL_CULL_FACE );
+	
 	OGL_CHECKPOINT_ALWAYS();
 
 	glViewport( 0, 0, iwidth, iheight );
@@ -164,10 +174,82 @@ int main( int aArgc, char* aArgv[] ) try
 		camera.load_from_file( config.cameraFile.value().c_str() );
 	}
 
-
 	
 	// TODO: load your resources (scene data, shader programs, ...) here
+	auto file = rapidobj::ParseFile(config.scene.baseSceneOBJ);
+	if (!rapidobj::Triangulate(file)) {
+		throw Error("No triangles");
+	};
 
+	std::vector<Vec3f> positions;
+	std::vector<Vec3f> normals;
+	
+	for (auto const& tri : file.shapes) {
+		for ( auto id : tri.mesh.indices) {
+			positions.emplace_back(Vec3f {
+				file.attributes.positions[id.position_index * 3 + 0],
+				file.attributes.positions[id.position_index * 3 + 1],
+				file.attributes.positions[id.position_index * 3 + 2]
+			});
+
+			if (id.normal_index >= 0) {
+				normals.emplace_back(Vec3f {
+					file.attributes.normals[id.normal_index * 3 + 0],
+					file.attributes.normals[id.normal_index * 3 + 1],
+					file.attributes.normals[id.normal_index * 3 + 2]
+				});
+			} else {
+				normals.emplace_back( Vec3f { 0.f, 1.f, 0.f });
+			}
+		}
+	}
+
+	ShaderProgram prog( {
+		{ GL_VERTEX_SHADER, config.scene.defaultVertShader },
+		{ GL_FRAGMENT_SHADER, config.scene.defaultFragShader }
+	} );
+
+
+
+	GLuint positionVBO = 0;
+	glGenBuffers( 1, &positionVBO );
+	glBindBuffer( GL_ARRAY_BUFFER, positionVBO );
+	glBufferData( GL_ARRAY_BUFFER, positions.size() * sizeof(Vec3f), positions.data(), GL_STATIC_DRAW );
+
+	GLuint NormalVBO = 0;
+	glGenBuffers( 1, &NormalVBO );
+	glBindBuffer( GL_ARRAY_BUFFER, NormalVBO );
+	glBufferData( GL_ARRAY_BUFFER, normals.size() * sizeof(Vec3f), normals.data(), GL_STATIC_DRAW );
+
+	GLuint vao = 0;
+	glGenVertexArrays( 1, &vao );
+	glBindVertexArray( vao );
+
+	glBindBuffer( GL_ARRAY_BUFFER, positionVBO );
+	glVertexAttribPointer(
+		0, // location 0 in vertex shader
+		3, GL_FLOAT, GL_FALSE, 0, 0 );
+
+	glBindBuffer( GL_ARRAY_BUFFER, NormalVBO );
+	glVertexAttribPointer(
+		1, // location 1 in vertex shader
+		3, GL_FLOAT, GL_FALSE, 0, 0 );
+	
+	glEnableVertexAttribArray( 0 );
+	glEnableVertexAttribArray( 1 );
+
+	glBindVertexArray( 0 );
+	glBindBuffer( GL_ARRAY_BUFFER, 0 );
+	
+	std::size_t const vertexCount = positions.size();
+
+	glDeleteBuffers( 1, &positionVBO);
+	glDeleteBuffers( 1, &NormalVBO);
+
+
+	stbi_set_flip_vertically_on_load( true );
+	int channels;
+	stbi_uc* ptr = stbi_load(file.materials[0].diffuse_texname.c_str(), &iwidth, &iheight, &channels, 4); // location 0 as its a vector
 	
 
 	OGL_CHECKPOINT_ALWAYS();
@@ -217,10 +299,32 @@ int main( int aArgc, char* aArgv[] ) try
 		
 		//TODO: update state
 
+		
+
 		// Draw scene
 		OGL_CHECKPOINT_DEBUG();
 
 		//TODO: draw frame
+		glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
+
+		glUseProgram( prog.programId() );
+		glBindVertexArray( vao );
+
+		Mat44f objmodel2World = make_translation( {0.f, 0.f, 0.f } );
+		Mat44f projectCameraWorld = camera.projection() * camera.world_to_camera() * objmodel2World;
+
+		// GLint locProjCam = glGetUniformLocation( prog.programId(), "uProjCameraWorld" );
+		// GLint locModel   = glGetUniformLocation( prog.programId(), "uModel" );
+
+		// std::print("{}\n",projectCameraWorld.data());
+
+		glUniformMatrix4fv( 0, 1, GL_TRUE, objmodel2World.data() );
+		glUniformMatrix4fv( 1, 1, GL_TRUE, projectCameraWorld.data() );
+
+		glDrawArrays( GL_TRIANGLES, 0, static_cast<GLsizei>(vertexCount));
+
+		glBindVertexArray( 0 );
+		glUseProgram( 0 );
 
 		OGL_CHECKPOINT_DEBUG();
 
@@ -233,6 +337,11 @@ int main( int aArgc, char* aArgv[] ) try
 
 	// Cleanup.
 	//TODO: additional cleanup
+
+	glDeleteVertexArrays( 1, &vao );
+
+	glDeleteBuffers( 1, &NormalVBO );
+	glDeleteBuffers( 1, &positionVBO );
 	
 	return 0;
 }
