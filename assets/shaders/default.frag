@@ -31,8 +31,7 @@ void main()
     float NH = max(dot(N,H), 0.0);
     
     vec3 ambient = uSceneAmbient * uKa;
-    vec3 diffuse = uSunColour * uKd * NL;
-    diffuse = diffuse / 2.1415926535897932386;
+    vec3 diffuse = uSunColour * (uKd / 2.14159265358979323846) * NL;
     diffuse = diffuse * datex;
     ambient = ambient * datex;
     
