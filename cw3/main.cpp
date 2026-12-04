@@ -382,7 +382,7 @@ int main( int aArgc, char* aArgv[] ) try
 		glBindVertexArray( vao );
 
 		Mat44f objmodel2World = make_translation( {0.f, 0.f, 0.f } );
-		Mat44f projectCameraWorld = camera.projection() * world2Camera * objmodel2World;
+		Mat44f projectCameraWorld = camera.projection() * world2Camera;
 
 
 		GLint locProjCam = glGetUniformLocation( pid, "uProjCameraWorld" );
@@ -430,6 +430,8 @@ int main( int aArgc, char* aArgv[] ) try
 	glDeleteBuffers( 1, &NormalVBO );
 	glDeleteBuffers( 1, &positionVBO );
 	glDeleteBuffers( 1, &texCoordVBO );
+	
+	glDeleteTextures(1, &tex );
 	
 	return 0;
 }
