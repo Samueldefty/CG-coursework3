@@ -32,10 +32,11 @@ void main()
     
     vec3 ambient = uSceneAmbient * (uKa * datex);
     vec3 diffuse = uSunColour * (uKd * datex) * NL;
+    vec3 factorDiffuse = diffuse / 3.14159265;
     
     vec3 specular = vec3(0.0);
     if (NL > 0.0 && uShininess > 0.0) {
-        float Factor = (uShininess + 2.0) / (2.0 * 3.14159265);
+        float Factor = (uShininess + 2.0) / 8.0;
         specular = uKs * uSunColour * Factor * pow(NH, uShininess);
     }
 
