@@ -32,7 +32,7 @@ void main()
     
     vec3 ambient = uSceneAmbient * (uKa * datex);
     vec3 diffuse = uSunColour * (uKd * datex) * NL;
-    diffuse = diffuse / 2.14159265359;
+    diffuse = diffuse / 2.1415926535897932386;
     
     vec3 specular = vec3(0.0);
     if (NL > 0.0 && uShininess > 0.0) {

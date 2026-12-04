@@ -175,10 +175,6 @@ int main( int aArgc, char* aArgv[] ) try
 		camera.load_from_file( config.cameraFile.value().c_str() );
 	}
 
-
-
-	
-	// TODO: load your resources (scene data, shader programs, ...) here
 	auto file = rapidobj::ParseFile(config.scene.baseSceneOBJ);
 	if (!rapidobj::Triangulate(file)) {
 		throw Error("No triangles");
@@ -216,6 +212,9 @@ int main( int aArgc, char* aArgv[] ) try
 			}
 		}
 	}
+
+	
+	// TODO: load your resources (scene data, shader programs, ...) here
 
 	ShaderProgram prog( {
 		{ GL_VERTEX_SHADER, config.scene.defaultVertShader },
