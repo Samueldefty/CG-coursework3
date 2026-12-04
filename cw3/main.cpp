@@ -44,6 +44,30 @@ namespace
 		~GLFWWindowDeleter();
 		GLFWwindow* window;
 	};
+
+	struct MeshPart {
+		GLuint vao = 0;
+		GLuint positionVBO = 0;
+		GLuint normalVBO = 0;
+		GLuint texcoordVBO = 0;
+		GLuint diffuseTex = 0;
+		GLsizei vertexCount = 0;
+
+		Vec3f Ka { 0.f, 0.f, 0.f };
+		Vec3f Kd { 1.f, 1.f, 1.f };
+		Vec3f Ks { 0.f, 0.f, 0.f };
+		float Ns = 1.f;
+	};
+
+	struct ModelAsset {
+		std::vector<MeshPart> parts;
+	};
+
+	struct dalocs {
+		std::vector<Vec3f> positions;
+		std::vector<Vec3f> normals;
+		std::vector<Vec2f> texcoords;
+	};
 }
 
 int main( int aArgc, char* aArgv[] ) try

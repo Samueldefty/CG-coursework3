@@ -20,6 +20,8 @@ out vec4 FragColour;
 
 void main()
 {
+    const float dapie = 3.14159265358979323846;
+
     vec3 N = normalize(oWorldNormal);
     vec3 L = normalize(uSunDirection);
     vec3 V = normalize(uCameraPos - oWorldPos);
@@ -30,10 +32,8 @@ void main()
     float NL = max(dot(N,L), 0.0);
     float NH = max(dot(N,H), 0.0);
     
-    vec3 ambient = uSceneAmbient * uKa;
-    vec3 diffuse = uSunColour * (uKd / 2.14159265358979323846) * NL;
-    diffuse = diffuse * datex;
-    ambient = ambient * datex;
+    vec3 ambient = uSceneAmbient * uKa * datex;
+    vec3 diffuse = uSunColour * (uKd / dapie) * NL * datex;
     
     vec3 specular = vec3(0.0);
     if (NL > 0.0 && uShininess > 0.0) {
