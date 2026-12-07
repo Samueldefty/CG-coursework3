@@ -6,6 +6,7 @@
 #include <typeinfo>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 #include <cstdlib>
 
@@ -45,29 +46,267 @@ namespace
 		GLFWwindow* window;
 	};
 
-	struct MeshPart {
+	struct MeshPart
+	{
 		GLuint vao = 0;
 		GLuint positionVBO = 0;
 		GLuint normalVBO = 0;
 		GLuint texcoordVBO = 0;
-		GLuint diffuseTex = 0;
+		GLuint diffuseTex = 0; // Owned by part unless sharedFallbackTex != 0
+		bool usesSharedFallbackTex = false;
 		GLsizei vertexCount = 0;
 
-		Vec3f Ka { 0.f, 0.f, 0.f };
-		Vec3f Kd { 1.f, 1.f, 1.f };
-		Vec3f Ks { 0.f, 0.f, 0.f };
+		Vec3f Ka{ 0.f, 0.f, 0.f };
+		Vec3f Kd{ 1.f, 1.f, 1.f };
+		Vec3f Ks{ 0.f, 0.f, 0.f };
 		float Ns = 1.f;
 	};
 
-	struct ModelAsset {
+	struct ModelAsset
+	{
 		std::vector<MeshPart> parts;
 	};
 
-	struct dalocs {
-		std::vector<Vec3f> positions;
-		std::vector<Vec3f> normals;
-		std::vector<Vec2f> texcoords;
-	};
+	inline GLuint create_fallback_white_texture()
+	{
+		GLuint tex = 0;
+		glGenTextures( 1, &tex );
+		glBindTexture( GL_TEXTURE_2D, tex );
+
+		unsigned char const whitePixel[4] = { 255u, 255u, 255u, 255u };
+		glTexImage2D( GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, whitePixel );
+
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+
+		glBindTexture( GL_TEXTURE_2D, 0 );
+		return tex;
+	}
+
+	inline GLuint load_diffuse_texture_srgb( std::string const& path )
+	{
+		int w = 0, h = 0, channels = 0;
+		stbi_uc* pixels = stbi_load( path.c_str(), &w, &h, &channels, 4 );
+		if( !pixels )
+		{
+			throw Error( "stbi_load failed for '{}': {}", path, stbi_failure_reason() );
+		}
+
+		GLuint tex = 0;
+		glGenTextures( 1, &tex );
+		glBindTexture( GL_TEXTURE_2D, tex );
+
+		glTexImage2D( GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels );
+		stbi_image_free( pixels );
+
+		glGenerateMipmap( GL_TEXTURE_2D );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+		glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, 6.f );
+
+		glBindTexture( GL_TEXTURE_2D, 0 );
+		return tex;
+	}
+
+	inline MeshPart build_mesh_part(
+		std::vector<Vec3f> const& positions,
+		std::vector<Vec3f> const& normals,
+		std::vector<Vec2f> const& texcoords,
+		int materialId,
+		std::vector<rapidobj::Material> const& materials,
+		std::string const& assetPrefix,
+		GLuint fallbackTex
+	)
+	{
+		MeshPart part{};
+		part.vertexCount = static_cast<GLsizei>( positions.size() );
+
+		if( materialId >= 0 && static_cast<std::size_t>( materialId ) < materials.size() )
+		{
+			auto const& mat = materials[static_cast<std::size_t>( materialId )];
+			part.Ka = Vec3f{ mat.ambient[0], mat.ambient[1], mat.ambient[2] };
+			part.Kd = Vec3f{ mat.diffuse[0], mat.diffuse[1], mat.diffuse[2] };
+			part.Ks = Vec3f{ mat.specular[0], mat.specular[1], mat.specular[2] };
+			part.Ns = mat.shininess;
+
+			if( !mat.diffuse_texname.empty() )
+			{
+				part.diffuseTex = load_diffuse_texture_srgb( assetPrefix + mat.diffuse_texname );
+				part.usesSharedFallbackTex = false;
+			}
+			else
+			{
+				part.diffuseTex = fallbackTex;
+				part.usesSharedFallbackTex = true;
+			}
+		}
+		else
+		{
+			part.diffuseTex = fallbackTex;
+			part.usesSharedFallbackTex = true;
+		}
+
+		glGenBuffers( 1, &part.positionVBO );
+		glBindBuffer( GL_ARRAY_BUFFER, part.positionVBO );
+		glBufferData( GL_ARRAY_BUFFER, positions.size() * sizeof( Vec3f ), positions.data(), GL_STATIC_DRAW );
+
+		glGenBuffers( 1, &part.normalVBO );
+		glBindBuffer( GL_ARRAY_BUFFER, part.normalVBO );
+		glBufferData( GL_ARRAY_BUFFER, normals.size() * sizeof( Vec3f ), normals.data(), GL_STATIC_DRAW );
+
+		glGenBuffers( 1, &part.texcoordVBO );
+		glBindBuffer( GL_ARRAY_BUFFER, part.texcoordVBO );
+		glBufferData( GL_ARRAY_BUFFER, texcoords.size() * sizeof( Vec2f ), texcoords.data(), GL_STATIC_DRAW );
+
+		glGenVertexArrays( 1, &part.vao );
+		glBindVertexArray( part.vao );
+
+		glBindBuffer( GL_ARRAY_BUFFER, part.positionVBO );
+		glVertexAttribPointer( 0, 3, GL_FLOAT, GL_FALSE, 0, nullptr );
+		glEnableVertexAttribArray( 0 );
+
+		glBindBuffer( GL_ARRAY_BUFFER, part.normalVBO );
+		glVertexAttribPointer( 1, 3, GL_FLOAT, GL_FALSE, 0, nullptr );
+		glEnableVertexAttribArray( 1 );
+
+		glBindBuffer( GL_ARRAY_BUFFER, part.texcoordVBO );
+		glVertexAttribPointer( 2, 2, GL_FLOAT, GL_FALSE, 0, nullptr );
+		glEnableVertexAttribArray( 2 );
+
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+
+		return part;
+	}
+
+	inline ModelAsset load_model_asset(
+		std::string const& objPath,
+		std::string const& assetPrefix,
+		GLuint fallbackTex
+	)
+	{
+		auto result = rapidobj::ParseFile( objPath );
+		if( result.error )
+		{
+			throw Error( "rapidobj::ParseFile failed for '{}': {}", objPath, result.error.code.message() );
+		}
+		if( !rapidobj::Triangulate( result ) )
+		{
+			throw Error( "rapidobj::Triangulate failed for '{}'", objPath );
+		}
+
+		struct Bucket
+		{
+			std::vector<Vec3f> positions;
+			std::vector<Vec3f> normals;
+			std::vector<Vec2f> texcoords;
+		};
+
+		std::unordered_map<int, Bucket> buckets;
+
+		for( auto const& shape : result.shapes )
+		{
+			auto const& indices = shape.mesh.indices;
+			auto const& matIds = shape.mesh.material_ids;
+
+			for( std::size_t i = 0; i + 2 < indices.size(); i += 3 )
+			{
+				std::size_t const triIdx = i / 3;
+				int const matId = ( triIdx < matIds.size() ) ? matIds[triIdx] : -1;
+				Bucket& b = buckets[matId];
+
+				for( std::size_t k = 0; k < 3; ++k )
+				{
+					auto const& idx = indices[i + k];
+
+					b.positions.emplace_back( Vec3f{
+						result.attributes.positions[static_cast<std::size_t>( idx.position_index ) * 3 + 0],
+						result.attributes.positions[static_cast<std::size_t>( idx.position_index ) * 3 + 1],
+						result.attributes.positions[static_cast<std::size_t>( idx.position_index ) * 3 + 2]
+					} );
+
+					if( idx.normal_index >= 0 )
+					{
+						b.normals.emplace_back( Vec3f{
+							result.attributes.normals[static_cast<std::size_t>( idx.normal_index ) * 3 + 0],
+							result.attributes.normals[static_cast<std::size_t>( idx.normal_index ) * 3 + 1],
+							result.attributes.normals[static_cast<std::size_t>( idx.normal_index ) * 3 + 2]
+						} );
+					}
+					else
+					{
+						b.normals.emplace_back( Vec3f{ 0.f, 1.f, 0.f } );
+					}
+
+					if( idx.texcoord_index >= 0 )
+					{
+						b.texcoords.emplace_back( Vec2f{
+							result.attributes.texcoords[static_cast<std::size_t>( idx.texcoord_index ) * 2 + 0],
+							result.attributes.texcoords[static_cast<std::size_t>( idx.texcoord_index ) * 2 + 1]
+						} );
+					}
+					else
+					{
+						b.texcoords.emplace_back( Vec2f{ 0.f, 0.f } );
+					}
+				}
+			}
+		}
+
+		ModelAsset asset;
+		asset.parts.reserve( buckets.size() );
+
+		for( auto& [matId, b] : buckets )
+		{
+			if( !b.positions.empty() )
+			{
+				asset.parts.push_back( build_mesh_part(
+					b.positions,
+					b.normals,
+					b.texcoords,
+					matId,
+					result.materials,
+					assetPrefix,
+					fallbackTex
+				) );
+			}
+		}
+
+		return asset;
+	}
+
+	inline void destroy_mesh_part( MeshPart& part )
+	{
+		if( part.vao != 0 )
+		{
+			glDeleteVertexArrays( 1, &part.vao );
+			part.vao = 0;
+		}
+		GLuint vbos[3] = { part.positionVBO, part.normalVBO, part.texcoordVBO };
+		glDeleteBuffers( 3, vbos );
+		part.positionVBO = part.normalVBO = part.texcoordVBO = 0;
+
+		if( !part.usesSharedFallbackTex && part.diffuseTex != 0 )
+		{
+			glDeleteTextures( 1, &part.diffuseTex );
+		}
+		part.diffuseTex = 0;
+		part.usesSharedFallbackTex = false;
+		part.vertexCount = 0;
+	}
+
+	inline void destroy_model_asset( ModelAsset& asset )
+	{
+		for( auto& part : asset.parts )
+		{
+			destroy_mesh_part( part );
+		}
+		asset.parts.clear();
+	}
 }
 
 int main( int aArgc, char* aArgv[] ) try
@@ -316,6 +555,13 @@ int main( int aArgc, char* aArgv[] ) try
 	Ns = m.shininess;
 
 
+	GLuint fallbackTex = create_fallback_white_texture();
+	std::vector<ModelAsset> extraModels;
+	extraModels.reserve( config.scene.extraOBJ.size() );
+	for (auto const& extraPath: config.scene.extraOBJ) {
+		extraModels.push_back( load_model_asset( extraPath, "assets/cw3/", fallbackTex));
+	}
+
 	GLuint tex = 0;
 	glGenTextures( 1, &tex );
 	glBindTexture( GL_TEXTURE_2D, tex );
@@ -407,12 +653,8 @@ int main( int aArgc, char* aArgv[] ) try
 		Mat44f objmodel2World = make_translation( {0.f, 0.f, 0.f } );
 		Mat44f projectCameraWorld = camera.projection() * world2Camera;
 
-
 		GLint locProjCam = glGetUniformLocation( pid, "uProjCameraWorld" );
 		GLint locModel   = glGetUniformLocation( pid, "uModel" );
-		glUniformMatrix4fv( locModel, 1, GL_TRUE, objmodel2World.data() );
-		glUniformMatrix4fv( locProjCam, 1, GL_TRUE, projectCameraWorld.data() );
-
 
 		GLint locCameraPos = glGetUniformLocation( pid, "uCameraPos" );
 		GLint locSunDir = glGetUniformLocation( pid, "uSunDirection" );
@@ -422,6 +664,12 @@ int main( int aArgc, char* aArgv[] ) try
 		GLint locKd = glGetUniformLocation( pid, "uKd" );
 		GLint locKs = glGetUniformLocation( pid, "uKs" );
 		GLint locShininess = glGetUniformLocation( pid, "uShininess" );
+
+
+		glUniformMatrix4fv( locModel, 1, GL_TRUE, objmodel2World.data() );
+		glUniformMatrix4fv( locProjCam, 1, GL_TRUE, projectCameraWorld.data() );
+
+
 		glUniform3f( locCameraPos, camX, camY, camZ);
 		glUniform3fv( locSunDir, 1, &config.scene.sunDirection.x );
 		glUniform3fv( locSunColour, 1, &config.scene.sunColor.x );
@@ -433,6 +681,44 @@ int main( int aArgc, char* aArgv[] ) try
 
 		glDrawArrays( GL_TRIANGLES, 0, static_cast<GLsizei>(vertexCount));
 
+		glBindVertexArray( 0 );
+		glUseProgram( 0 );
+
+		// Draw instanced extra objects
+		glUseProgram( pid );
+		for( auto const& inst : config.scene.instances )
+		{
+			if( inst.extraObjectIndex < 0 ||
+				static_cast<std::size_t>( inst.extraObjectIndex ) >= extraModels.size() )
+			{
+				continue;
+			}
+
+			ModelAsset const& model = extraModels[static_cast<std::size_t>( inst.extraObjectIndex )];
+
+			// Rotation order required by spec: Rx * Ry * Rz
+			Mat44f rotX = make_rotation_x( inst.rotationX );
+			Mat44f rotY = make_rotation_y( inst.rotationY );
+			Mat44f rotZ = make_rotation_z( inst.rotationZ );
+			Mat44f rotXYZ = rotX * ( rotY * rotZ );
+			Mat44f instModel = make_translation( inst.position ) * rotXYZ;
+
+			glUniformMatrix4fv( locModel, 1, GL_TRUE, instModel.data() );
+
+			for( auto const& part : model.parts )
+			{
+				glActiveTexture( GL_TEXTURE0 );
+				glBindTexture( GL_TEXTURE_2D, part.diffuseTex );
+
+				glUniform3fv( locKa, 1, part.Ka.data() );
+				glUniform3fv( locKd, 1, part.Kd.data() );
+				glUniform3fv( locKs, 1, part.Ks.data() );
+				glUniform1f( locShininess, part.Ns );
+
+				glBindVertexArray( part.vao );
+				glDrawArrays( GL_TRIANGLES, 0, part.vertexCount );
+			}
+		}
 		glBindVertexArray( 0 );
 		glUseProgram( 0 );
 
