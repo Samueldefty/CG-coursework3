@@ -665,7 +665,20 @@ int main( int aArgc, char* aArgv[] ) try
 		GLint locKs = glGetUniformLocation( pid, "uKs" );
 		GLint locShininess = glGetUniformLocation( pid, "uShininess" );
 
+		GLint locNumptLights = glGetUniformLocation( pid, "uNumPoint" );
+		constexpr int kMaxPointLights = 6;
+		GLint locPtPos[kMaxPointLights];
+		GLint locPtCol[kMaxPointLights];
+		for ( int i = 0; i < kMaxPointLights; ++i) {
+			std::string const prefix = "uPointLights[" + std::to_string( i ) + "]";
+			std::string const namePos = prefix + ".position";
+			std::string const nameCol = prefix + ".colour";
+			locPtPos[i] = glGetUniformLocation( pid, namePos.c_str() );
+			locPtCol[i] = glGetUniformLocation( pid, nameCol.c_str() );
+		}
 
+
+	
 		glUniformMatrix4fv( locModel, 1, GL_TRUE, objmodel2World.data() );
 		glUniformMatrix4fv( locProjCam, 1, GL_TRUE, projectCameraWorld.data() );
 
@@ -717,6 +730,17 @@ int main( int aArgc, char* aArgv[] ) try
 
 				glBindVertexArray( part.vao );
 				glDrawArrays( GL_TRIANGLES, 0, part.vertexCount );
+			}
+
+			int const numPointLights = static_cast<int>(
+				std::min<std::size_t>( config.scene.lights.size(), kMaxPointLights )
+			);
+			glUniform1i( locNumptLights, numPointLights );
+			
+			for (int i = 0; i < numPointLights; ++i) {
+				auto const& pt = config.scene.lights[static_cast<std::size_t>( i )];
+				glUniform3fv( locPtPos[i], 1, &pt.position.x );
+				glUniform3fv( locPtCol[i], 1, &pt.color.x );
 			}
 		}
 		glBindVertexArray( 0 );

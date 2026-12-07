@@ -6,6 +6,8 @@ in vec2 oTexCoord;
 
 layout (binding = 0) uniform sampler2D uDiffuseMap;
 
+const int MAX_POINT_LIGHTS = 6;
+
 uniform vec3 uCameraPos;
 uniform vec3 uSunDirection;
 uniform vec3 uSunColour;
@@ -15,6 +17,14 @@ uniform vec3 uKa;
 uniform vec3 uKd;
 uniform vec3 uKs;
 uniform float uShininess;
+
+struct PointLight {
+    vec3 position;
+    vec3 colour;
+};
+
+uniform int uNumPoint;
+uniform PointLight uPointLights[MAX_POINT_LIGHTS];
 
 out vec4 FragColour;
 
@@ -29,18 +39,44 @@ void main()
 
     vec3 datex = texture(uDiffuseMap, oTexCoord).rgb;
 
+
     float NL = max(dot(N,L), 0.0);
     float NH = max(dot(N,H), 0.0);
     
-    vec3 ambient = uSceneAmbient * uKa * datex;
+    vec3 colour = uSceneAmbient * uKa * datex;
     vec3 diffuse = uSunColour * (uKd / dapie) * NL * datex;
     
+
     vec3 specular = vec3(0.0);
     if (NL > 0.0 && uShininess > 0.0) {
         float Factor = (uShininess + 2.0) / 8.0;
         specular = uKs * uSunColour * Factor * pow(NH, uShininess);
-    }
+        colour += diffuse + specular;
+    };
 
-    vec3 colour = ambient + diffuse + specular;
+    int count = min(uNumPoint, MAX_POINT_LIGHTS);
+    for (int i = 0; i < count; ++i) {
+        vec3 toLight = uPointLights[i].position - oWorldPos;
+        float square = max(dot(toLight, toLight), 1e-4);
+        float opp = 1.0 / square;
+
+        vec3 L_poi = toLight * inversesqrt(square);
+        float NL_poi = max(dot(N, L_poi), 0.0);
+
+        if (NL_poi > 0.0) {
+            vec3 H_poi = normalize(L_poi + V);
+            float NH_poi = max(dot(N, H_poi), 0.0);
+
+            vec3 lightRad = uPointLights[i].colour * opp;
+            vec3 diffuse = lightRad * (uKd / dapie) * NL_poi * datex;
+
+            if (uShininess > 0.0) {
+                float Factor = (uShininess + 2.0) / 8.0;
+                specular = uKs * lightRad * Factor * pow(NH_poi, uShininess);
+            };
+            colour += diffuse + specular;
+        };
+    };
+
     FragColour = vec4(colour, 1.0);
 }
