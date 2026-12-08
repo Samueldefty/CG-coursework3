@@ -692,6 +692,17 @@ int main( int aArgc, char* aArgv[] ) try
 		glUniform3fv( locKs, 1, Ks.data() );
 		glUniform1f( locShininess, Ns );
 
+		int const numPointLights = static_cast<int>(
+			std::min<std::size_t>( config.scene.lights.size(), kMaxPointLights )
+		);
+		glUniform1i( locNumptLights, numPointLights );
+		
+		for (int i = 0; i < numPointLights; ++i) {
+			auto const& pt = config.scene.lights[static_cast<std::size_t>( i )];
+			glUniform3fv( locPtPos[i], 1, &pt.position.x );
+			glUniform3fv( locPtCol[i], 1, &pt.color.x );
+		}
+
 		glDrawArrays( GL_TRIANGLES, 0, static_cast<GLsizei>(vertexCount));
 
 		glBindVertexArray( 0 );
@@ -732,16 +743,6 @@ int main( int aArgc, char* aArgv[] ) try
 				glDrawArrays( GL_TRIANGLES, 0, part.vertexCount );
 			}
 
-			int const numPointLights = static_cast<int>(
-				std::min<std::size_t>( config.scene.lights.size(), kMaxPointLights )
-			);
-			glUniform1i( locNumptLights, numPointLights );
-			
-			for (int i = 0; i < numPointLights; ++i) {
-				auto const& pt = config.scene.lights[static_cast<std::size_t>( i )];
-				glUniform3fv( locPtPos[i], 1, &pt.position.x );
-				glUniform3fv( locPtCol[i], 1, &pt.color.x );
-			}
 		}
 		glBindVertexArray( 0 );
 		glUseProgram( 0 );

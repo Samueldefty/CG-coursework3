@@ -35,22 +35,26 @@ void main()
     vec3 N = normalize(oWorldNormal);
     vec3 L = normalize(uSunDirection);
     vec3 V = normalize(uCameraPos - oWorldPos);
-    vec3 H = normalize(L + V);
 
     vec3 datex = texture(uDiffuseMap, oTexCoord).rgb;
 
 
     float NL = max(dot(N,L), 0.0);
-    float NH = max(dot(N,H), 0.0);
     
     vec3 colour = uSceneAmbient * uKa * datex;
-    vec3 diffuse = uSunColour * (uKd / dapie) * NL * datex;
     
 
-    vec3 specular = vec3(0.0);
-    if (NL > 0.0 && uShininess > 0.0) {
-        float Factor = (uShininess + 2.0) / 8.0;
-        specular = uKs * uSunColour * Factor * pow(NH, uShininess);
+    if (NL > 0.0) {
+        vec3 specular = vec3(0.0);
+        vec3 diffuse = uSunColour * (uKd / dapie) * NL * datex;
+
+        if (uShininess > 0.0) {
+            vec3 H = normalize(L + V);
+            float NH = max(dot(N,H), 0.0);
+            float Factor = (uShininess + 2.0) / 8.0;
+            specular = uKs * uSunColour * Factor * pow(NH, uShininess);
+        };
+
         colour += diffuse + specular;
     };
 
@@ -64,6 +68,7 @@ void main()
         float NL_poi = max(dot(N, L_poi), 0.0);
 
         if (NL_poi > 0.0) {
+            vec3 specular = vec3(0.0);
             vec3 H_poi = normalize(L_poi + V);
             float NH_poi = max(dot(N, H_poi), 0.0);
 
