@@ -614,14 +614,12 @@ int main( int aArgc, char* aArgv[] ) try
 	Vec3f Ka{1.f, 1.f, 1.f };
 	Vec3f Kd{1.f, 1.f, 1.f };
 	Vec3f Ks{0.f, 1.f, 1.f };
-	bool baseHasReflection;
 	float Ns = 1.f;
 	auto const& m = file.materials[0];
 	Ka = Vec3f { m.ambient[0], m.ambient[1], m.ambient[2] };
 	Kd = Vec3f { m.diffuse[0], m.diffuse[1], m.diffuse[2] };
 	Ks = Vec3f { m.specular[0], m.specular[1], m.specular[2] };
 	Ns = m.shininess;
-	baseHasReflection = (m.illum == 8);
 
 
 	std::vector<ModelAsset> extraModels;
@@ -870,7 +868,6 @@ int main( int aArgc, char* aArgv[] ) try
 		// Draw instanced extra objects
 		glUseProgram( rpid );
 
-		GLuint const effectiveNightBox = ( nightBox != 0 ) ? nightBox : dayBox;
 		float const activeNightMix = config.features.dayNightCycle ? nightMix : 0.0f;
 		bool const useReflectShader = config.features.reflections;
 
