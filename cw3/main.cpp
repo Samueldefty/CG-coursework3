@@ -36,61 +36,38 @@ namespace
 	void glfw_callback_key_( GLFWwindow*, int, int, int, int );
 	void glfw_callback_motion_( GLFWwindow*, double, double );
 
-	struct GLFWCleanupHelper
-	{
+	struct GLFWCleanupHelper {
 		~GLFWCleanupHelper();
 	};
-	struct GLFWWindowDeleter
-	{
+	struct GLFWWindowDeleter {
 		~GLFWWindowDeleter();
 		GLFWwindow* window;
 	};
 
-	struct MeshPart
-	{
+	struct MeshPart {
 		GLuint vao = 0;
 		GLuint positionVBO = 0;
 		GLuint normalVBO = 0;
 		GLuint texcoordVBO = 0;
-		GLuint diffuseTex = 0; // Owned by part unless sharedFallbackTex != 0
-		bool usesSharedFallbackTex = false;
+		GLuint diffuseTex = 0;
 		GLsizei vertexCount = 0;
 
 		Vec3f Ka{ 0.f, 0.f, 0.f };
 		Vec3f Kd{ 1.f, 1.f, 1.f };
 		Vec3f Ks{ 0.f, 0.f, 0.f };
 		float Ns = 1.f;
+
+		bool hasReflection = false;
 	};
 
-	struct ModelAsset
-	{
+	struct ModelAsset {
 		std::vector<MeshPart> parts;
 	};
 
-	inline GLuint create_fallback_white_texture()
-	{
-		GLuint tex = 0;
-		glGenTextures( 1, &tex );
-		glBindTexture( GL_TEXTURE_2D, tex );
-
-		unsigned char const whitePixel[4] = { 255u, 255u, 255u, 255u };
-		glTexImage2D( GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, whitePixel );
-
-		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
-		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
-		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
-		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
-
-		glBindTexture( GL_TEXTURE_2D, 0 );
-		return tex;
-	}
-
-	inline GLuint load_diffuse_texture_srgb( std::string const& path )
-	{
+	inline GLuint load_diffuse_texture_srgb( std::string const& path ) {
 		int w = 0, h = 0, channels = 0;
 		stbi_uc* pixels = stbi_load( path.c_str(), &w, &h, &channels, 4 );
-		if( !pixels )
-		{
+		if( !pixels ) {
 			throw Error( "stbi_load failed for '{}': {}", path, stbi_failure_reason() );
 		}
 
@@ -118,38 +95,25 @@ namespace
 		std::vector<Vec2f> const& texcoords,
 		int materialId,
 		std::vector<rapidobj::Material> const& materials,
-		std::string const& assetPrefix,
-		GLuint fallbackTex
-	)
-	{
+		std::string const& assetPrefix
+	) {
 		MeshPart part{};
 		part.vertexCount = static_cast<GLsizei>( positions.size() );
 
-		if( materialId >= 0 && static_cast<std::size_t>( materialId ) < materials.size() )
-		{
+		if( materialId >= 0 && static_cast<std::size_t>( materialId ) < materials.size() ) {
 			auto const& mat = materials[static_cast<std::size_t>( materialId )];
 			part.Ka = Vec3f{ mat.ambient[0], mat.ambient[1], mat.ambient[2] };
 			part.Kd = Vec3f{ mat.diffuse[0], mat.diffuse[1], mat.diffuse[2] };
 			part.Ks = Vec3f{ mat.specular[0], mat.specular[1], mat.specular[2] };
 			part.Ns = mat.shininess;
+			part.hasReflection = ( mat.illum == 8 );
 
 			if( !mat.diffuse_texname.empty() )
 			{
 				part.diffuseTex = load_diffuse_texture_srgb( assetPrefix + mat.diffuse_texname );
-				part.usesSharedFallbackTex = false;
 			}
-			else
-			{
-				part.diffuseTex = fallbackTex;
-				part.usesSharedFallbackTex = true;
-			}
-		}
-		else
-		{
-			part.diffuseTex = fallbackTex;
-			part.usesSharedFallbackTex = true;
-		}
 
+		}
 		glGenBuffers( 1, &part.positionVBO );
 		glBindBuffer( GL_ARRAY_BUFFER, part.positionVBO );
 		glBufferData( GL_ARRAY_BUFFER, positions.size() * sizeof( Vec3f ), positions.data(), GL_STATIC_DRAW );
@@ -185,22 +149,17 @@ namespace
 
 	inline ModelAsset load_model_asset(
 		std::string const& objPath,
-		std::string const& assetPrefix,
-		GLuint fallbackTex
-	)
-	{
+		std::string const& assetPrefix
+	) {
 		auto result = rapidobj::ParseFile( objPath );
-		if( result.error )
-		{
+		if( result.error ) {
 			throw Error( "rapidobj::ParseFile failed for '{}': {}", objPath, result.error.code.message() );
 		}
-		if( !rapidobj::Triangulate( result ) )
-		{
+		if( !rapidobj::Triangulate( result ) ) {
 			throw Error( "rapidobj::Triangulate failed for '{}'", objPath );
 		}
 
-		struct Bucket
-		{
+		struct Bucket {
 			std::vector<Vec3f> positions;
 			std::vector<Vec3f> normals;
 			std::vector<Vec2f> texcoords;
@@ -208,19 +167,16 @@ namespace
 
 		std::unordered_map<int, Bucket> buckets;
 
-		for( auto const& shape : result.shapes )
-		{
+		for( auto const& shape : result.shapes ) {
 			auto const& indices = shape.mesh.indices;
 			auto const& matIds = shape.mesh.material_ids;
 
-			for( std::size_t i = 0; i + 2 < indices.size(); i += 3 )
-			{
+			for( std::size_t i = 0; i + 2 < indices.size(); i += 3 ) {
 				std::size_t const triIdx = i / 3;
 				int const matId = ( triIdx < matIds.size() ) ? matIds[triIdx] : -1;
 				Bucket& b = buckets[matId];
 
-				for( std::size_t k = 0; k < 3; ++k )
-				{
+				for( std::size_t k = 0; k < 3; ++k ) {
 					auto const& idx = indices[i + k];
 
 					b.positions.emplace_back( Vec3f{
@@ -229,28 +185,24 @@ namespace
 						result.attributes.positions[static_cast<std::size_t>( idx.position_index ) * 3 + 2]
 					} );
 
-					if( idx.normal_index >= 0 )
-					{
+					if( idx.normal_index >= 0 ) {
 						b.normals.emplace_back( Vec3f{
 							result.attributes.normals[static_cast<std::size_t>( idx.normal_index ) * 3 + 0],
 							result.attributes.normals[static_cast<std::size_t>( idx.normal_index ) * 3 + 1],
 							result.attributes.normals[static_cast<std::size_t>( idx.normal_index ) * 3 + 2]
 						} );
 					}
-					else
-					{
+					else {
 						b.normals.emplace_back( Vec3f{ 0.f, 1.f, 0.f } );
 					}
 
-					if( idx.texcoord_index >= 0 )
-					{
+					if( idx.texcoord_index >= 0 ) {
 						b.texcoords.emplace_back( Vec2f{
 							result.attributes.texcoords[static_cast<std::size_t>( idx.texcoord_index ) * 2 + 0],
 							result.attributes.texcoords[static_cast<std::size_t>( idx.texcoord_index ) * 2 + 1]
 						} );
 					}
-					else
-					{
+					else {
 						b.texcoords.emplace_back( Vec2f{ 0.f, 0.f } );
 					}
 				}
@@ -260,18 +212,15 @@ namespace
 		ModelAsset asset;
 		asset.parts.reserve( buckets.size() );
 
-		for( auto& [matId, b] : buckets )
-		{
-			if( !b.positions.empty() )
-			{
+		for( auto& [matId, b] : buckets ) {
+			if( !b.positions.empty() ) {
 				asset.parts.push_back( build_mesh_part(
 					b.positions,
 					b.normals,
 					b.texcoords,
 					matId,
 					result.materials,
-					assetPrefix,
-					fallbackTex
+					assetPrefix
 				) );
 			}
 		}
@@ -279,8 +228,7 @@ namespace
 		return asset;
 	}
 
-	inline void destroy_mesh_part( MeshPart& part )
-	{
+	inline void destroy_mesh_part( MeshPart& part ) {
 		if( part.vao != 0 )
 		{
 			glDeleteVertexArrays( 1, &part.vao );
@@ -290,22 +238,121 @@ namespace
 		glDeleteBuffers( 3, vbos );
 		part.positionVBO = part.normalVBO = part.texcoordVBO = 0;
 
-		if( !part.usesSharedFallbackTex && part.diffuseTex != 0 )
-		{
-			glDeleteTextures( 1, &part.diffuseTex );
-		}
+		glDeleteTextures( 1, &part.diffuseTex );
+
 		part.diffuseTex = 0;
-		part.usesSharedFallbackTex = false;
 		part.vertexCount = 0;
 	}
 
-	inline void destroy_model_asset( ModelAsset& asset )
-	{
+	inline void destroy_model_asset( ModelAsset& asset ) {
 		for( auto& part : asset.parts )
 		{
 			destroy_mesh_part( part );
 		}
 		asset.parts.clear();
+	}
+
+	inline float datime(
+		float& phase,
+		float dt,
+		bool enable,
+		bool pause
+	) {
+		if (!enable) {
+			return 0.0f;
+		}
+		if (!pause) {
+			constexpr float kCycleDuration = 30.0f;
+			phase += dt / kCycleDuration;
+			phase -= std::floor(phase);
+		}
+
+		float const hour = phase * 24.0f;
+
+		if (hour >= 10.f && hour <= 16.0f) {
+			return 0.0f;
+		}
+
+		if (hour > 16.f && hour < 22.0f) {
+			return (hour - 16.0f) / 6.0f;
+		}
+
+		if (hour >= 22.0f || hour <= 4.0f) {
+			return 1.0f;
+		}
+
+		return 1.0f - ((hour -4.0f) / 6.0f);
+	}
+
+	struct SunVibe {
+		Vec3f direction;
+		Vec3f colour;
+	};
+
+	SunVibe computeCycle (
+		float hour,
+		float nightMix,
+		Vec3f const& baseSunDir,
+		Vec3f const& baseSunColour
+	) {
+		float const angle = ((hour - 6.0f) / 12.0f) * std::numbers::pi_v<float>;
+
+		Vec3f dir{
+			std::cos(angle),
+			std::sin(angle),
+			baseSunDir.z
+		};
+
+		float const lenSq = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
+		float const len = 1.0f / std::sqrt(lenSq);
+		dir.x *= len;
+		dir.y *= len;
+		dir.z *= len;
+
+		float const dayFactor = 1.0f - nightMix;
+		float const hfactor = std::clamp(std::sin(angle), 0.0f, 1.0f);
+		float const intensity = dayFactor * (0.25f + 0.75f * hfactor);
+
+		SunVibe out{};
+		out.direction = dir;
+		out.colour = Vec3f {
+			baseSunColour.x * intensity,
+			baseSunColour.y * intensity,
+			baseSunColour.z * intensity
+		};
+		return out;
+	};
+
+	inline GLuint load_background(std::array<std::string, 6> const& faces) {
+		stbi_set_flip_vertically_on_load( false );
+
+		GLuint box = 0;
+		glGenTextures( 1, &box );
+		glBindTexture( GL_TEXTURE_CUBE_MAP, box );
+
+		for (int i = 0; i < 6; ++i) {
+			int w, h, channel = 0;
+
+			stbi_uc* data = stbi_load(faces[static_cast<std::size_t>(i)].c_str(), &w, &h, &channel, 4);
+
+			if (!data) {
+				glDeleteTextures(1, &box);
+				throw Error("no flipping skybox bro");
+			}
+
+			glTexImage2D( GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+			stbi_image_free( data );
+		}
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR );
+		glGenerateMipmap( GL_TEXTURE_CUBE_MAP );
+		
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE );
+
+		glBindTexture( GL_TEXTURE_CUBE_MAP, 0 );
+		return box;
 	}
 }
 
@@ -433,8 +480,7 @@ int main( int aArgc, char* aArgv[] ) try
 		config.camera.nearDist, config.camera.farDist 
 	) );
 
-	if( config.cameraFile )
-	{
+	if( config.cameraFile ) {
 		camera.load_from_file( config.cameraFile.value().c_str() );
 	}
 
@@ -475,6 +521,27 @@ int main( int aArgc, char* aArgv[] ) try
 			}
 		}
 	}
+
+	constexpr float kCubeVertices[] = {
+		// -Z
+		-1.f,  1.f, -1.f,  -1.f, -1.f, -1.f,   1.f, -1.f, -1.f,
+		 1.f, -1.f, -1.f,   1.f,  1.f, -1.f,  -1.f,  1.f, -1.f,
+		// -X
+		-1.f, -1.f,  1.f,  -1.f, -1.f, -1.f,  -1.f,  1.f, -1.f,
+		-1.f,  1.f, -1.f,  -1.f,  1.f,  1.f,  -1.f, -1.f,  1.f,
+		// +X
+		 1.f, -1.f, -1.f,   1.f, -1.f,  1.f,   1.f,  1.f,  1.f,
+		 1.f,  1.f,  1.f,   1.f,  1.f, -1.f,   1.f, -1.f, -1.f,
+		// +Z
+		-1.f, -1.f,  1.f,  -1.f,  1.f,  1.f,   1.f,  1.f,  1.f,
+		 1.f,  1.f,  1.f,   1.f, -1.f,  1.f,  -1.f, -1.f,  1.f,
+		// +Y
+		-1.f,  1.f, -1.f,   1.f,  1.f, -1.f,   1.f,  1.f,  1.f,
+		 1.f,  1.f,  1.f,  -1.f,  1.f,  1.f,  -1.f,  1.f, -1.f,
+		// -Y
+		-1.f, -1.f, -1.f,  -1.f, -1.f,  1.f,   1.f, -1.f, -1.f,
+		 1.f, -1.f, -1.f,  -1.f, -1.f,  1.f,   1.f, -1.f,  1.f
+	};
 
 	
 	// TODO: load your resources (scene data, shader programs, ...) here
@@ -547,19 +614,20 @@ int main( int aArgc, char* aArgv[] ) try
 	Vec3f Ka{1.f, 1.f, 1.f };
 	Vec3f Kd{1.f, 1.f, 1.f };
 	Vec3f Ks{0.f, 1.f, 1.f };
+	bool baseHasReflection;
 	float Ns = 1.f;
 	auto const& m = file.materials[0];
 	Ka = Vec3f { m.ambient[0], m.ambient[1], m.ambient[2] };
 	Kd = Vec3f { m.diffuse[0], m.diffuse[1], m.diffuse[2] };
 	Ks = Vec3f { m.specular[0], m.specular[1], m.specular[2] };
 	Ns = m.shininess;
+	baseHasReflection = (m.illum == 8);
 
 
-	GLuint fallbackTex = create_fallback_white_texture();
 	std::vector<ModelAsset> extraModels;
 	extraModels.reserve( config.scene.extraOBJ.size() );
 	for (auto const& extraPath: config.scene.extraOBJ) {
-		extraModels.push_back( load_model_asset( extraPath, "assets/cw3/", fallbackTex));
+		extraModels.push_back( load_model_asset( extraPath, "assets/cw3/"));
 	}
 
 	GLuint tex = 0;
@@ -580,10 +648,79 @@ int main( int aArgc, char* aArgv[] ) try
 	
 	glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, 6.f );
 
+	GLuint boxVAO = 0;
+	GLuint boxVBO = 0;
+	GLuint box = 0;
+	ShaderProgram boxProg( {
+		{ GL_VERTEX_SHADER, "assets/shaders/skybox.vert" },
+		{ GL_FRAGMENT_SHADER, "assets/shaders/skybox.frag" }
+	} );
+	GLuint locProView = glGetUniformLocation( boxProg.programId(), "uProjRotView" );
+	GLuint locBox = glGetUniformLocation( boxProg.programId(), "uSkybox" );
+	GLuint locNightBox = glGetUniformLocation( boxProg.programId(), "uNightbox" );
+	GLuint locNightMix = glGetUniformLocation( boxProg.programId(), "uNightMix");
+	GLuint dayBox = 0;
+	GLuint nightBox = 0;
+	bool const needethCube = config.features.skybox || config.features.reflections || config.features.dayNightCycle;
+	if ( needethCube ) {
+		glGenVertexArrays( 1, &boxVAO );
+		glGenBuffers( 1, &boxVBO );
+		glBindVertexArray( boxVAO );
+		glBindBuffer( GL_ARRAY_BUFFER, boxVBO );
+		glBufferData( GL_ARRAY_BUFFER, sizeof( kCubeVertices ), kCubeVertices, GL_STATIC_DRAW );
+		glVertexAttribPointer( 0, 3, GL_FLOAT, GL_FALSE, 0, nullptr );
+		glEnableVertexAttribArray( 0 );
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+
+		dayBox = load_background(config.scene.skybox);
+		if (config.features.dayNightCycle) {
+			nightBox = load_background(config.scene.nightbox);
+		}
+
+	}
+
+	ShaderProgram reflectProg( {
+		{ GL_VERTEX_SHADER, "assets/shaders/reflect.vert" },
+		{ GL_FRAGMENT_SHADER, "assets/shaders/reflect.frag" }
+	} );
+	GLuint rpid = reflectProg.programId();
+
+	GLint locProjCamBox = glGetUniformLocation( rpid, "uProjCameraWorld" );
+	GLint locModelBox   = glGetUniformLocation( rpid, "uModel" );
+
+	GLint locCameraPosBox = glGetUniformLocation( rpid, "uCameraPos" );
+	GLint locSunDirBox = glGetUniformLocation( rpid, "uSunDirection" );
+	GLint locSunColourBox = glGetUniformLocation( rpid, "uSunColour" );
+	GLint locSceneAmbientBox = glGetUniformLocation( rpid, "uSceneAmbient" );
+	GLint locKaBox = glGetUniformLocation( rpid, "uKa" );
+	GLint locKdBox = glGetUniformLocation( rpid, "uKd" );
+	GLint locKsBox = glGetUniformLocation( rpid, "uKs" );
+	GLint locShininessBox = glGetUniformLocation( rpid, "uShininess" );
+	GLint locDiffuseMapBox = glGetUniformLocation( rpid, "uDiffuseMap");
+	GLint locSkyBoxBox = glGetUniformLocation( rpid, "uSkybox");
+	GLint locEnableReflectionBox = glGetUniformLocation( rpid, "uEnableReflection");
+	GLint locNightBoxBox = glGetUniformLocation( rpid, "uNightbox");
+	GLint locNightMixBox = glGetUniformLocation( rpid, "uNightMix");
+
+	GLint locNumptLightsBox = glGetUniformLocation( rpid, "uNumPoint" );
+	constexpr int kMaxPointLights = 6;
+	GLint locPtPosBox[kMaxPointLights];
+	GLint locPtColBox[kMaxPointLights];
+	for ( int i = 0; i < kMaxPointLights; ++i) {
+		std::string const prefix = "uPointLights[" + std::to_string( i ) + "]";
+		locPtPosBox[i] = glGetUniformLocation( rpid, (prefix + ".position").c_str());
+		locPtColBox[i] = glGetUniformLocation( rpid,(prefix + ".colour").c_str());
+	}
+
+	
+
+
 	OGL_CHECKPOINT_ALWAYS();
 
 	// Main loop
 	auto last = Clock::now();
+	float dayNightPhase = 0.0f;
 
 	while( !glfwWindowShouldClose( window ) )
 	{
@@ -627,6 +764,27 @@ int main( int aArgc, char* aArgv[] ) try
 		
 		//TODO: update state
 
+		float const nightMix = datime(
+			dayNightPhase,
+			dt,
+			config.features.dayNightCycle,
+			istate.timePause
+		);
+		float const currentHour = dayNightPhase * 24.0f;
+
+		SunVibe activeSun{
+			config.scene.sunDirection,
+			config.scene.sunColor
+		};
+		if (config.features.dayNightCycle) {
+			activeSun = computeCycle(
+				currentHour,
+				nightMix,
+				config.scene.sunDirection,
+				config.scene.sunColor
+			);
+		}
+
 		Mat44f world2Camera = camera.world_to_camera();
 		float const* m = world2Camera.data();
 
@@ -644,6 +802,7 @@ int main( int aArgc, char* aArgv[] ) try
 		//TODO: draw frame
 		glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
 		GLuint pid = prog.programId();
+		GLuint bpid = boxProg.programId();
 
 		glUseProgram( pid );
 		glActiveTexture( GL_TEXTURE0 );
@@ -677,20 +836,20 @@ int main( int aArgc, char* aArgv[] ) try
 			locPtCol[i] = glGetUniformLocation( pid, nameCol.c_str() );
 		}
 
-
-	
 		glUniformMatrix4fv( locModel, 1, GL_TRUE, objmodel2World.data() );
 		glUniformMatrix4fv( locProjCam, 1, GL_TRUE, projectCameraWorld.data() );
 
 
 		glUniform3f( locCameraPos, camX, camY, camZ);
-		glUniform3fv( locSunDir, 1, &config.scene.sunDirection.x );
-		glUniform3fv( locSunColour, 1, &config.scene.sunColor.x );
+		glUniform3fv( locSunDir, 1, &activeSun.direction.x );
+		glUniform3fv( locSunColour, 1, &activeSun.colour.x );
 		glUniform3fv( locSceneAmbient, 1, &config.scene.sceneAmbient.x );
 		glUniform3fv( locKa, 1, Ka.data() );
 		glUniform3fv( locKd, 1, Kd.data() );
 		glUniform3fv( locKs, 1, Ks.data() );
 		glUniform1f( locShininess, Ns );
+
+
 
 		int const numPointLights = static_cast<int>(
 			std::min<std::size_t>( config.scene.lights.size(), kMaxPointLights )
@@ -709,7 +868,43 @@ int main( int aArgc, char* aArgv[] ) try
 		glUseProgram( 0 );
 
 		// Draw instanced extra objects
-		glUseProgram( pid );
+		glUseProgram( rpid );
+
+		GLuint const effectiveNightBox = ( nightBox != 0 ) ? nightBox : dayBox;
+		float const activeNightMix = config.features.dayNightCycle ? nightMix : 0.0f;
+		bool const useReflectShader = config.features.reflections;
+
+		if (useReflectShader) {
+			glUniformMatrix4fv( locModelBox, 1, GL_TRUE, objmodel2World.data() );
+			glUniformMatrix4fv( locProjCamBox, 1, GL_TRUE, projectCameraWorld.data() );
+
+
+			glUniform3f( locCameraPosBox, camX, camY, camZ);
+			glUniform3fv( locSunDirBox, 1, &activeSun.direction.x );
+			glUniform3fv( locSunColourBox, 1, &activeSun.colour.x );
+			glUniform3fv( locSceneAmbientBox, 1, &config.scene.sceneAmbient.x );
+			glUniform1i( locNumptLightsBox, numPointLights );
+
+			for (int i = 0; i < numPointLights; ++i) {
+				auto const& pt = config.scene.lights[static_cast<std::size_t>( i )];
+				glUniform3fv( locPtPosBox[i], 1, &pt.position.x );
+				glUniform3fv( locPtColBox[i], 1, &pt.color.x );
+			}
+			glUniform1i(locDiffuseMapBox, 0);
+
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture( GL_TEXTURE_CUBE_MAP, dayBox);
+			glUniform1i(locSkyBoxBox, 1);
+			
+			glActiveTexture(GL_TEXTURE2);
+			glBindTexture( GL_TEXTURE_CUBE_MAP, nightBox);
+			glUniform1i(locNightBoxBox, 1);
+
+			glUniform1f( locNightMixBox, activeNightMix);
+
+		} else {
+			glUseProgram( pid );
+		}
 		for( auto const& inst : config.scene.instances )
 		{
 			if( inst.extraObjectIndex < 0 ||
@@ -727,25 +922,95 @@ int main( int aArgc, char* aArgv[] ) try
 			Mat44f rotXYZ = rotX * ( rotY * rotZ );
 			Mat44f instModel = make_translation( inst.position ) * rotXYZ;
 
-			glUniformMatrix4fv( locModel, 1, GL_TRUE, instModel.data() );
+			if (!useReflectShader) {
+				glUniformMatrix4fv( locModel, 1, GL_TRUE, instModel.data() );
+			} else {
+				glUniformMatrix4fv( locModelBox, 1, GL_TRUE, instModel.data() );
+			}
 
 			for( auto const& part : model.parts )
 			{
 				glActiveTexture( GL_TEXTURE0 );
 				glBindTexture( GL_TEXTURE_2D, part.diffuseTex );
 
-				glUniform3fv( locKa, 1, part.Ka.data() );
-				glUniform3fv( locKd, 1, part.Kd.data() );
-				glUniform3fv( locKs, 1, part.Ks.data() );
-				glUniform1f( locShininess, part.Ns );
+				if (!useReflectShader) {
+					glUniform3fv( locKa, 1, part.Ka.data() );
+					glUniform3fv( locKd, 1, part.Kd.data() );
+					glUniform3fv( locKs, 1, part.Ks.data() );
+					glUniform1f( locShininess, part.Ns );
+				} else {
+					glUniform3fv( locKaBox, 1, part.Ka.data() );
+					glUniform3fv( locKdBox, 1, part.Kd.data() );
+					glUniform3fv( locKsBox, 1, part.Ks.data() );
+					glUniform1f( locShininessBox, part.Ns );
+					glUniform1i( locEnableReflectionBox, part.hasReflection ? 1 : 0);
+				}
 
 				glBindVertexArray( part.vao );
 				glDrawArrays( GL_TRIANGLES, 0, part.vertexCount );
 			}
 
 		}
+		if ( useReflectShader ) {
+
+			glActiveTexture( GL_TEXTURE2 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, 0);
+
+			glActiveTexture( GL_TEXTURE1 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, 0);
+
+			glActiveTexture( GL_TEXTURE0 );
+		}
 		glBindVertexArray( 0 );
 		glUseProgram( 0 );
+
+
+
+		if (config.features.skybox ) {
+			float const* rv = world2Camera.data();
+			Mat44f rotOnly{
+				rv[0], rv[1], rv[2], 0.f,
+				rv[4], rv[5], rv[6], 0.f,
+				rv[8], rv[9], rv[10], 0.f,
+				0.f,    0.f,    0.f,    1.f
+			};
+
+			Mat44f projRot = camera.projection() * rotOnly;
+			GLuint const effectiveNightBox = (nightBox != 0) ? nightBox : dayBox;
+			float const activeNightMix = config.features.dayNightCycle ? nightMix : 0.0f;
+
+			glDepthFunc( GL_LEQUAL );
+			glDisable(GL_CULL_FACE);
+
+			glUseProgram(bpid);
+			glUniformMatrix4fv( locProView, 1, GL_TRUE, projRot.data());
+
+			glActiveTexture( GL_TEXTURE0 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, dayBox);
+			glUniform1i( locBox, 0);
+
+			glActiveTexture( GL_TEXTURE1 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, effectiveNightBox);
+			glUniform1i( locNightBox, 1);
+
+			glUniform1f( locNightMix, activeNightMix );
+
+			glBindVertexArray( boxVAO );
+			glDrawArrays( GL_TRIANGLES, 0, 36);
+			glBindVertexArray( 0 );
+
+			glActiveTexture( GL_TEXTURE1 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, 0);
+
+			glActiveTexture( GL_TEXTURE0 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, 0);
+
+			glUseProgram( 0 );
+
+			glEnable(GL_CULL_FACE);
+			glDepthFunc( GL_LESS );
+		}
+
 
 		OGL_CHECKPOINT_DEBUG();
 
@@ -766,6 +1031,18 @@ int main( int aArgc, char* aArgv[] ) try
 	glDeleteBuffers( 1, &texCoordVBO );
 	
 	glDeleteTextures(1, &tex );
+	if (box != 0) {
+		glDeleteTextures(1, &box );
+		glDeleteBuffers( 1, &boxVBO );
+		glDeleteBuffers( 1, &boxVAO );
+	}
+	if (nightBox != 0) {
+		glDeleteTextures(1, &nightBox);
+		nightBox = 0;
+	} else {
+		glDeleteTextures(1, &dayBox);
+		dayBox = 0;
+	}
 	
 	return 0;
 }
@@ -796,8 +1073,12 @@ namespace
 		if( auto* state = static_cast<InputState*>(glfwGetWindowUserPointer( aWindow )) )
 		{
 			if( process_key( *state, aKey, aAct, aWindow ) )
+			if (aKey == GLFW_KEY_P && aAct == GLFW_PRESS) {
+				state->timePause = !state->timePause;
 				return;
+			}
 		}
+
 	}
 
 	void glfw_callback_motion_( GLFWwindow* aWindow, double aX, double aY )
