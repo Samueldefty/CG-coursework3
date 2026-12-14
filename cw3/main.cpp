@@ -1207,6 +1207,8 @@ int main( int aArgc, char* aArgv[] ) try
 
 			glUniform1f( locNightMixBox, activeNightMix);
 
+		} else{
+			glUseProgram( pid );
 		}
 		for( auto const& inst : config.scene.instances )
 		{
