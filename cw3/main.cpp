@@ -354,6 +354,223 @@ namespace
 		glBindTexture( GL_TEXTURE_CUBE_MAP, 0 );
 		return box;
 	}
+
+	struct hutShape {
+		std::vector<Vec3f> positions;
+		std::vector<Vec3f> normals;
+		std::vector<Vec2f> texcoords;
+	};
+
+	inline Vec3f mat44_to_vec3f( Mat44f const& m, Vec3f const& p ) {
+		float const* temp = m.data();
+		return Vec3f {
+			temp[0] * p.x + temp[1] * p.y + temp[2] * p.z + temp[3],
+			temp[4] * p.x + temp[5] * p.y + temp[6] * p.z + temp[7],
+			temp[8] * p.x + temp[9] * p.y + temp[10] * p.z + temp[11]
+		};
+	}
+
+	inline Vec3f mat33_to_vec3f( Mat33f const& m, Vec3f const& p ) {
+		float const* temp = m.data();
+		return normalize( Vec3f {
+			temp[0] * p.x + temp[1] * p.y + temp[2] * p.z,
+			temp[3] * p.x + temp[4] * p.y + temp[5] * p.z,
+			temp[6] * p.x + temp[7] * p.y + temp[8] * p.z
+		} );
+	}
+
+	inline void changeTri(
+		hutShape& out,
+		Vec3f const& p0,
+		Vec3f const& p1,
+		Vec3f const& p2,
+		Mat44f const& partTransform
+	) {
+		Vec3f const faceNormal = normalize( cross ( p1 -  p0 , p2 - p0 ) );
+		Mat33f const norMat = transpose( invert( mat44_to_mat33 ( partTransform ) ) );
+
+		Vec3f const pts[3] = { p0, p1, p2 };
+		Vec3f const nrm = normalize( norMat * faceNormal);
+
+		for ( int i = 0; i < 3; ++i) {
+			out.positions.push_back(mat44_to_vec3f( partTransform, pts[i]) );
+			out.normals.push_back( nrm );
+			out.texcoords.push_back( Vec2f{ 0.f, 0.f } );
+		}
+	}
+
+	inline void box_creator( hutShape& out, Mat44f const& partTransform ) {
+		float const x0 = -0.5f, x1 = 0.5f;
+		float const y0 = 0.0f, y1 = 1.0f;
+		float const z0 = -0.5f, z1 = 0.5f;
+
+		// +Z
+		changeTri(out, {x0, y0, z1}, { x1, y0, z1}, { x1, y1, z1}, partTransform);
+		changeTri(out, {x0, y0, z1}, { x1, y1, z1}, { x0, y1, z1}, partTransform);
+
+		// -Z
+		changeTri(out, {x1, y0, z0}, { x0, y0, z0}, { x0, y1, z0}, partTransform);
+		changeTri(out, {x1, y0, z0}, { x0, y1, z0}, { x1, y1, z0}, partTransform);
+
+		// +X
+		changeTri(out, {x1, y0, z1}, { x1, y0, z0}, { x1, y1, z0}, partTransform);
+		changeTri(out, {x1, y0, z1}, { x1, y1, z0}, { x1, y1, z1}, partTransform);
+
+		// -X
+		changeTri(out, {x0, y0, z0}, { x0, y0, z1}, { x0, y1, z1}, partTransform);
+		changeTri(out, {x0, y0, z0}, { x0, y1, z1}, { x0, y1, z0}, partTransform);
+
+		// +Y
+		changeTri(out, {x0, y1, z1}, { x1, y1, z1}, { x1, y1, z0}, partTransform);
+		changeTri(out, {x0, y1, z1}, { x1, y1, z0}, { x0, y1, z0}, partTransform);
+
+		// -Y
+		changeTri(out, {x0, y0, z0}, { x1, y0, z0}, { x1, y0, z1}, partTransform);
+		changeTri(out, {x0, y0, z0}, { x1, y0, z1}, { x0, y0, z1}, partTransform);
+	}
+
+	inline void prism_creator( hutShape& out, Mat44f const& partTransform) {
+		float const xL = -0.5f, xR = 0.5f, xM = 0.0f;
+		float const yB = 0.0f, yT = 1.0f;
+		float zF = 0.5f, zK = -0.5f;
+
+		// front tri
+		changeTri(out, {xL, yB, zF}, { xR, yB, zF}, { xM, yT, zF}, partTransform);
+		// back tri
+		changeTri(out, {xR, yB, zK}, { xL, yB, zK}, { xM, yT, zK}, partTransform);
+
+		// right slope
+		changeTri(out, {xR, yB, zF}, { xR, yB, zK}, { xM, yT, zK}, partTransform);
+		changeTri(out, {xR, yB, zF}, { xM, yT, zK}, { xM, yT, zF}, partTransform);
+
+		// left slope
+		changeTri(out, {xL, yB, zF}, { xM, yT, zF}, { xM, yT, zK}, partTransform);
+		changeTri(out, {xL, yB, zF}, { xM, yT, zK}, { xL, yB, zK}, partTransform);
+
+		// bottom broski
+		changeTri(out, {xL, yB, zK}, { xR, yB, zK}, { xR, yB, zF}, partTransform);
+		changeTri(out, {xL, yB, zK}, { xR, yB, zF}, { xL, yB, zF}, partTransform);
+	}
+
+	inline void cylinder_creator( hutShape& out, Mat44f const& partTransform, int segments = 20) {
+		float const r = 0.5f;
+		float const twoPi = 2.0f * std::numbers::pi_v<float>;
+		
+		for ( int i = 0; i < segments; ++i) {
+			float const a0 = (static_cast<float>( i ) / segments) * twoPi;
+			float const a1 = (static_cast<float>( i + 1 ) / segments) * twoPi;
+
+			float const c0 = std::cos( a0 ), s0 = std::sin ( a0 );
+			float const c1 = std::cos( a1 ), s1 = std::sin ( a1 );
+
+			Vec3f const b0{ c0 * r, 0.0f, s0 * r};
+			Vec3f const b1{ c1 * r, 0.0f, s1 * r};
+			Vec3f const t0{ c0 * r, 1.0f, s0 * r};
+			Vec3f const t1{ c1 * r, 1.0f, s1 * r};
+
+			// side
+			changeTri(out, b0, t1, b1, partTransform);
+			changeTri(out, b0, t0, t1, partTransform);
+
+			// top
+			changeTri(out, Vec3f{0.0f, 1.0f, 0.0f}, t0, t1, partTransform);
+
+			// bottom
+			changeTri(out, Vec3f{0.0f, 0.0f, 0.0f}, b1, b0, partTransform);
+		}
+	}
+
+	struct hutBasics {
+		float wallW = 6.0f;
+		float wallH = 3.5f;
+		float wallD = 5.0f;
+		float roofH = 2.2f;
+		float roofOverhangXZ = 0.4f;
+	};
+
+	inline ModelAsset creation_hut( hutBasics const& s, GLuint fallbackWhiteTex) {
+		ModelAsset hut{};
+		Vec3f wood = {0.588, 0.435, 0.200};
+
+		// building
+		hutShape gbuild;
+		Mat44f mbuild = make_translation( { 0.0f, 0.0f, 0.0f } ) * make_scaling( s.wallW, s.wallH, s.wallD );
+		box_creator( gbuild, mbuild);
+
+		MeshPart partbuild = build_mesh_part( gbuild.positions, gbuild.normals, gbuild.texcoords, -1, {}, "" );
+		partbuild.diffuseTex = fallbackWhiteTex;
+		partbuild.Ka = Vec3f{ 0.25f, 0.22f, 0.18f };
+		partbuild.Kd = wood;
+		partbuild.Ks = Vec3f{ 0.10f, 0.10f, 0.10f };
+		partbuild.Ns = 16.f;
+		hut.parts.push_back( partbuild );
+
+		// roof
+
+		hutShape groof;
+		Mat44f mroof = make_translation( { 0.f, s.wallH, 0.f } )
+			* make_scaling( s.wallW + s.roofOverhangXZ, s.roofH, s.wallD + s.roofOverhangXZ );
+		prism_creator( groof, mroof );
+
+		MeshPart partroof = build_mesh_part( groof.positions, groof.normals, groof.texcoords, -1, {}, "" );
+		partroof.diffuseTex = fallbackWhiteTex;
+		partroof.Ka = Vec3f{ 0.22f, 0.10f, 0.08f };
+		partroof.Kd = wood; // terracotta roof
+		partroof.Ks = Vec3f{ 0.20f, 0.20f, 0.20f };
+		partroof.Ns = 32.f;
+		hut.parts.push_back( partroof );
+
+
+		// chimney
+		// Roof spans x in [-halfSpanX, +halfSpanX], peaking at x = 0 (y = wallH + roofH)
+		// and reaching y = wallH at |x| = halfSpanX.
+
+		float const halfSpanX = 0.5f * ( s.wallW + s.roofOverhangXZ );
+		float const chimX = 0.45f * halfSpanX;
+		float const chimZ = -0.3f * s.wallD;
+		float const roofYAtX = s.wallH + s.roofH * ( 1.0f - std::abs( chimX ) / halfSpanX );
+		float const chimRadius = 0.42f;
+		float const chimHeight = ( s.wallH + s.roofH + 1.1f ) - ( roofYAtX - 0.35f );
+
+		hutShape gchim;
+		Mat44f mchim = make_translation( { chimX, roofYAtX - 0.35f, chimZ } )
+			* make_scaling( chimRadius * 2.0f, chimHeight, chimRadius * 2.0f );
+		cylinder_creator( gchim, mchim, 20 );
+
+		MeshPart partchim = build_mesh_part( gchim.positions, gchim.normals, gchim.texcoords, -1, {}, "" );
+		partchim.diffuseTex = fallbackWhiteTex;
+		partchim.Ka = Vec3f{ 0.18f, 0.15f, 0.14f };
+		partchim.Kd = Vec3f{ 0.55f, 0.45f, 0.40f }; // brick/stone chimney
+		partchim.Ks = Vec3f{ 0.08f, 0.08f, 0.08f };
+		partchim.Ns = 12.f;
+		hut.parts.push_back( partchim );
+
+
+		// 4 & 5. Two windows on the front wall (+Z) (Box #2 and Box #3)
+		float const winW = 1.1f;
+		float const winH = 1.0f;
+		float const winDepth = 0.18f;
+		float const winY = 0.38f * s.wallH;
+		float const winZ = 0.5f * s.wallD + 0.5f * winDepth - 0.03f; // slightly proud of front wall
+		float const winOffsetsX[2] = { -0.25f * s.wallW, 0.25f * s.wallW };
+
+		for( float wx : winOffsetsX ) {
+			hutShape gwindow;
+			Mat44f mwindow = make_translation( { wx, winY, winZ } )
+				* make_scaling( winW, winH, winDepth );
+			box_creator( gwindow, mwindow );
+
+			MeshPart partwindow = build_mesh_part( gwindow.positions, gwindow.normals, gwindow.texcoords, -1, {}, "" );
+			partwindow.diffuseTex = fallbackWhiteTex;
+			partwindow.Ka = Vec3f{ 0.14f, 0.22f, 0.28f };
+			partwindow.Kd = Vec3f{ 0.46f, 0.74f, 0.90f }; // light glass-blue window
+			partwindow.Ks = Vec3f{ 0.55f, 0.55f, 0.55f };
+			partwindow.Ns = 64.f;
+			hut.parts.push_back( partwindow );
+		}
+
+		return hut;
+	}
 }
 
 int main( int aArgc, char* aArgv[] ) try
@@ -550,6 +767,7 @@ int main( int aArgc, char* aArgv[] ) try
 		{ GL_VERTEX_SHADER, config.scene.defaultVertShader },
 		{ GL_FRAGMENT_SHADER, config.scene.defaultFragShader }
 	} );
+	GLuint pid = prog.programId();
 
 
 
@@ -610,6 +828,9 @@ int main( int aArgc, char* aArgv[] ) try
 		throw Error( "stbi load {}: {}", kd, stbi_failure_reason() );
 	}
 	//FragColour = vec4(albedo * vec3(intensity), 1.0);
+	constexpr int kMaxPointLights = 6;
+	GLint locPtPos[kMaxPointLights];
+	GLint locPtCol[kMaxPointLights];
 	
 	Vec3f Ka{1.f, 1.f, 1.f };
 	Vec3f Kd{1.f, 1.f, 1.f };
@@ -620,6 +841,14 @@ int main( int aArgc, char* aArgv[] ) try
 	Kd = Vec3f { m.diffuse[0], m.diffuse[1], m.diffuse[2] };
 	Ks = Vec3f { m.specular[0], m.specular[1], m.specular[2] };
 	Ns = m.shininess;
+
+	for ( int i = 0; i < kMaxPointLights; ++i) {
+		std::string const prefix = "uPointLights[" + std::to_string( i ) + "]";
+		std::string const namePos = prefix + ".position";
+		std::string const nameCol = prefix + ".colour";
+		locPtPos[i] = glGetUniformLocation( pid, namePos.c_str() );
+		locPtCol[i] = glGetUniformLocation( pid, nameCol.c_str() );
+	}
 
 
 	std::vector<ModelAsset> extraModels;
@@ -648,15 +877,27 @@ int main( int aArgc, char* aArgv[] ) try
 
 	GLuint boxVAO = 0;
 	GLuint boxVBO = 0;
-	GLuint box = 0;
 	ShaderProgram boxProg( {
 		{ GL_VERTEX_SHADER, "assets/shaders/skybox.vert" },
 		{ GL_FRAGMENT_SHADER, "assets/shaders/skybox.frag" }
 	} );
-	GLuint locProView = glGetUniformLocation( boxProg.programId(), "uProjRotView" );
-	GLuint locBox = glGetUniformLocation( boxProg.programId(), "uSkybox" );
-	GLuint locNightBox = glGetUniformLocation( boxProg.programId(), "uNightbox" );
-	GLuint locNightMix = glGetUniformLocation( boxProg.programId(), "uNightMix");
+	GLuint bpid = boxProg.programId();
+	GLint locProjCam = glGetUniformLocation( pid, "uProjCameraWorld" );
+	GLint locModel   = glGetUniformLocation( pid, "uModel" );
+	GLint locCameraPos = glGetUniformLocation( pid, "uCameraPos" );
+	GLint locSunDir = glGetUniformLocation( pid, "uSunDirection" );
+	GLint locSunColour = glGetUniformLocation( pid, "uSunColour" );
+	GLint locSceneAmbient = glGetUniformLocation( pid, "uSceneAmbient" );
+	GLint locKa = glGetUniformLocation( pid, "uKa" );
+	GLint locKd = glGetUniformLocation( pid, "uKd" );
+	GLint locKs = glGetUniformLocation( pid, "uKs" );
+	GLint locShininess = glGetUniformLocation( pid, "uShininess" );
+	GLint locNumptLights = glGetUniformLocation( pid, "uNumPoint" );
+
+	GLint locProView = glGetUniformLocation( bpid, "uProjRotView" );
+	GLint locBox = glGetUniformLocation( bpid, "uSkybox" );
+	GLint locNightBox = glGetUniformLocation( bpid, "uNightbox" );
+	GLint locNightMix = glGetUniformLocation( bpid, "uNightMix");
 	GLuint dayBox = 0;
 	GLuint nightBox = 0;
 	bool const needethCube = config.features.skybox || config.features.reflections || config.features.dayNightCycle;
@@ -702,7 +943,6 @@ int main( int aArgc, char* aArgv[] ) try
 	GLint locNightMixBox = glGetUniformLocation( rpid, "uNightMix");
 
 	GLint locNumptLightsBox = glGetUniformLocation( rpid, "uNumPoint" );
-	constexpr int kMaxPointLights = 6;
 	GLint locPtPosBox[kMaxPointLights];
 	GLint locPtColBox[kMaxPointLights];
 	for ( int i = 0; i < kMaxPointLights; ++i) {
@@ -711,8 +951,56 @@ int main( int aArgc, char* aArgv[] ) try
 		locPtColBox[i] = glGetUniformLocation( rpid,(prefix + ".colour").c_str());
 	}
 
-	
+	ModelAsset customHut{};
+	GLuint whiteTex = 0;
+	Mat44f hutModel;
+	if (config.features.customModel) {
+		glGenTextures( 1, &whiteTex );
+		glBindTexture( GL_TEXTURE_2D, whiteTex);
+		unsigned char const whitePx[4] = { 255, 255, 255, 255};
+		glTexImage2D( GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, whitePx);
+		glBindTexture( GL_TEXTURE_2D, 0 );
 
+		customHut = creation_hut( hutBasics{}, whiteTex);
+
+		auto const& cm = config.scene.customModel;
+		Mat44f rotXYZ = make_rotation_x( cm.rotationX ) * (make_rotation_y ( cm.rotationY) * make_rotation_z( cm.rotationZ));
+
+		constexpr float kScale = 0.1f;
+		hutModel = make_translation( cm.position ) * rotXYZ * make_scaling( kScale, kScale, kScale);
+		
+	}
+
+	ShaderProgram waterProg( {
+		{ GL_VERTEX_SHADER, "assets/shaders/water.vert" },
+		{ GL_FRAGMENT_SHADER, "assets/shaders/water.frag" }
+	} );
+	GLuint wpid = waterProg.programId();
+
+	GLint locWProjCam = glGetUniformLocation( wpid, "uProjCameraWorld" );
+	GLint locWModel = glGetUniformLocation( wpid, "uModel" );
+	GLint locWCameraPos = glGetUniformLocation( wpid, "uCameraPos" );
+	GLint locWSunDir = glGetUniformLocation( wpid, "uSunDirection" );
+	GLint locWSunColour = glGetUniformLocation( wpid, "uSunColour" );
+	GLint locWAmbient = glGetUniformLocation( wpid, "uSceneAmbient" );
+	GLint locWKa = glGetUniformLocation( wpid, "uKa" );
+	GLint locWKd = glGetUniformLocation( wpid, "uKd" );
+	GLint locWKs = glGetUniformLocation( wpid, "uKs" );
+	GLint locWShininess = glGetUniformLocation( wpid, "uShininess" );
+	GLint locWDiffuseMap = glGetUniformLocation( wpid, "uDiffuseMap" );
+	GLint locWSkybox = glGetUniformLocation( wpid, "uSkybox" );
+	GLint locWNightbox = glGetUniformLocation( wpid, "uNightbox" );
+	GLint locWNightMix = glGetUniformLocation( wpid, "uNightMix" );
+	GLint locWTime = glGetUniformLocation( wpid, "uTime" );
+	GLint locWNumPoint = glGetUniformLocation( wpid, "uNumPoint" );
+
+	GLint locWPtPosBox[kMaxPointLights];
+	GLint locWPtColBox[kMaxPointLights];
+	for ( int i = 0; i < kMaxPointLights; ++i) {
+		std::string const prefix = "uPointLights[" + std::to_string( i ) + "]";
+		locWPtPosBox[i] = glGetUniformLocation( wpid, (prefix + ".position").c_str());
+		locWPtColBox[i] = glGetUniformLocation( wpid, (prefix + ".colour").c_str());
+	}
 
 	OGL_CHECKPOINT_ALWAYS();
 
@@ -799,79 +1087,99 @@ int main( int aArgc, char* aArgv[] ) try
 
 		//TODO: draw frame
 		glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
-		GLuint pid = prog.programId();
-		GLuint bpid = boxProg.programId();
 
-		glUseProgram( pid );
-		glActiveTexture( GL_TEXTURE0 );
-		glBindTexture( GL_TEXTURE_2D, tex );
-		glBindVertexArray( vao );
 
 		Mat44f objmodel2World = make_translation( {0.f, 0.f, 0.f } );
 		Mat44f projectCameraWorld = camera.projection() * world2Camera;
-
-		GLint locProjCam = glGetUniformLocation( pid, "uProjCameraWorld" );
-		GLint locModel   = glGetUniformLocation( pid, "uModel" );
-
-		GLint locCameraPos = glGetUniformLocation( pid, "uCameraPos" );
-		GLint locSunDir = glGetUniformLocation( pid, "uSunDirection" );
-		GLint locSunColour = glGetUniformLocation( pid, "uSunColour" );
-		GLint locSceneAmbient = glGetUniformLocation( pid, "uSceneAmbient" );
-		GLint locKa = glGetUniformLocation( pid, "uKa" );
-		GLint locKd = glGetUniformLocation( pid, "uKd" );
-		GLint locKs = glGetUniformLocation( pid, "uKs" );
-		GLint locShininess = glGetUniformLocation( pid, "uShininess" );
-
-		GLint locNumptLights = glGetUniformLocation( pid, "uNumPoint" );
-		constexpr int kMaxPointLights = 6;
-		GLint locPtPos[kMaxPointLights];
-		GLint locPtCol[kMaxPointLights];
-		for ( int i = 0; i < kMaxPointLights; ++i) {
-			std::string const prefix = "uPointLights[" + std::to_string( i ) + "]";
-			std::string const namePos = prefix + ".position";
-			std::string const nameCol = prefix + ".colour";
-			locPtPos[i] = glGetUniformLocation( pid, namePos.c_str() );
-			locPtCol[i] = glGetUniformLocation( pid, nameCol.c_str() );
-		}
-
-		glUniformMatrix4fv( locModel, 1, GL_TRUE, objmodel2World.data() );
-		glUniformMatrix4fv( locProjCam, 1, GL_TRUE, projectCameraWorld.data() );
-
-
-		glUniform3f( locCameraPos, camX, camY, camZ);
-		glUniform3fv( locSunDir, 1, &activeSun.direction.x );
-		glUniform3fv( locSunColour, 1, &activeSun.colour.x );
-		glUniform3fv( locSceneAmbient, 1, &config.scene.sceneAmbient.x );
-		glUniform3fv( locKa, 1, Ka.data() );
-		glUniform3fv( locKd, 1, Kd.data() );
-		glUniform3fv( locKs, 1, Ks.data() );
-		glUniform1f( locShininess, Ns );
-
-
-
 		int const numPointLights = static_cast<int>(
 			std::min<std::size_t>( config.scene.lights.size(), kMaxPointLights )
 		);
-		glUniform1i( locNumptLights, numPointLights );
-		
-		for (int i = 0; i < numPointLights; ++i) {
-			auto const& pt = config.scene.lights[static_cast<std::size_t>( i )];
-			glUniform3fv( locPtPos[i], 1, &pt.position.x );
-			glUniform3fv( locPtCol[i], 1, &pt.color.x );
+		float const activeNightMix = config.features.dayNightCycle ? nightMix : 0.0f;
+		GLuint const effientNightBox = (nightBox != 0 ) ? nightBox : dayBox;
+
+		if (config.features.waterReflections && dayBox != 0) {
+			glUseProgram( wpid );
+			glUniformMatrix4fv( locWModel, 1 , GL_TRUE, objmodel2World.data() );
+			glUniformMatrix4fv( locWProjCam, 1, GL_TRUE, projectCameraWorld.data() );
+			glUniform3f( locWCameraPos, camX, camY, camZ);
+			glUniform3fv( locWSunDir, 1, &activeSun.direction.x );
+			glUniform3fv( locWSunColour, 1, &activeSun.colour.x );
+			glUniform3fv( locWAmbient, 1, &config.scene.sceneAmbient.x );
+			glUniform1i( locWNumPoint, numPointLights );
+
+			glUniform3fv( locWKa, 1, Ka.data());
+			glUniform3fv( locWKd, 1, Kd.data());
+			glUniform3fv( locWKs, 1, Ks.data());
+			glUniform1f( locWShininess, Ns);
+			glUniform1f( locWNightMix, activeNightMix );
+			glUniform1f( locWTime, currentHour);
+			// glUniform1i( locWEnableReflection, (config.features.reflections && part.hasReflection) ? 1 : 0);
+
+			for (int i = 0; i < numPointLights; ++i) {
+				auto const& pt = config.scene.lights[static_cast<std::size_t>( i )];
+				glUniform3fv( locWPtPosBox[i], 1, &pt.position.x );
+				glUniform3fv( locWPtColBox[i], 1, &pt.color.x );
+			}
+
+			glActiveTexture( GL_TEXTURE0 );
+			glBindTexture( GL_TEXTURE_2D, tex );
+			glUniform1i( locWDiffuseMap, 0);
+
+			glActiveTexture( GL_TEXTURE1 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, dayBox);
+			glUniform1i( locWSkybox, 1 );
+
+			glActiveTexture( GL_TEXTURE2 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, effientNightBox );
+			glUniform1i( locWNightbox, 2 );
+
+			glBindVertexArray( vao );
+			glDrawArrays( GL_TRIANGLES, 0, static_cast<GLsizei>( vertexCount ) );
+
+			glActiveTexture( GL_TEXTURE2 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, 0 );
+			glActiveTexture( GL_TEXTURE1 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, 0 );
+			glActiveTexture( GL_TEXTURE0 );
+			glBindVertexArray( 0 );
+			glUseProgram( 0 );
+		} else {
+			glUseProgram( pid );
+			glUniformMatrix4fv( locModel, 1, GL_TRUE, objmodel2World.data() );
+			glUniformMatrix4fv( locProjCam, 1, GL_TRUE, projectCameraWorld.data() );
+
+			glUniform3f( locCameraPos, camX, camY, camZ);
+			glUniform3fv( locSunDir, 1, &activeSun.direction.x );
+			glUniform3fv( locSunColour, 1, &activeSun.colour.x );
+			glUniform3fv( locSceneAmbient, 1, &config.scene.sceneAmbient.x );
+			glUniform3fv( locKa, 1, Ka.data() );
+			glUniform3fv( locKd, 1, Kd.data() );
+			glUniform3fv( locKs, 1, Ks.data() );
+			glUniform1f( locShininess, Ns );
+
+			glUniform1i( locNumptLights, numPointLights );
+			
+			for (int i = 0; i < numPointLights; ++i) {
+				auto const& pt = config.scene.lights[static_cast<std::size_t>( i )];
+				glUniform3fv( locPtPos[i], 1, &pt.position.x );
+				glUniform3fv( locPtCol[i], 1, &pt.color.x );
+			}
+
+			glActiveTexture( GL_TEXTURE0 );
+			glBindTexture( GL_TEXTURE_2D, tex );
+			glBindVertexArray( vao );
+			glDrawArrays( GL_TRIANGLES, 0, static_cast<GLsizei>(vertexCount));
+
+			glBindVertexArray( 0 );
+			glUseProgram( 0 );
 		}
 
-		glDrawArrays( GL_TRIANGLES, 0, static_cast<GLsizei>(vertexCount));
-
-		glBindVertexArray( 0 );
-		glUseProgram( 0 );
-
 		// Draw instanced extra objects
-		glUseProgram( rpid );
 
-		float const activeNightMix = config.features.dayNightCycle ? nightMix : 0.0f;
 		bool const useReflectShader = config.features.reflections;
 
 		if (useReflectShader) {
+			glUseProgram( rpid );
 			glUniformMatrix4fv( locModelBox, 1, GL_TRUE, objmodel2World.data() );
 			glUniformMatrix4fv( locProjCamBox, 1, GL_TRUE, projectCameraWorld.data() );
 
@@ -895,12 +1203,10 @@ int main( int aArgc, char* aArgv[] ) try
 			
 			glActiveTexture(GL_TEXTURE2);
 			glBindTexture( GL_TEXTURE_CUBE_MAP, nightBox);
-			glUniform1i(locNightBoxBox, 1);
+			glUniform1i(locNightBoxBox, 2);
 
 			glUniform1f( locNightMixBox, activeNightMix);
 
-		} else {
-			glUseProgram( pid );
 		}
 		for( auto const& inst : config.scene.instances )
 		{
@@ -1007,6 +1313,63 @@ int main( int aArgc, char* aArgv[] ) try
 			glEnable(GL_CULL_FACE);
 			glDepthFunc( GL_LESS );
 		}
+		if (config.features.customModel) {
+			glUseProgram( rpid );
+			glDisable(GL_CULL_FACE);
+
+
+			glUniformMatrix4fv( locModelBox, 1, GL_TRUE, hutModel.data() );
+			glUniformMatrix4fv( locProjCamBox, 1, GL_TRUE, projectCameraWorld.data() );
+			glUniform3f( locCameraPosBox, camX, camY, camZ);
+			glUniform3fv( locSunDirBox, 1, &activeSun.direction.x );
+			glUniform3fv( locSunColourBox, 1, &activeSun.colour.x );
+			glUniform3fv( locSceneAmbientBox, 1, &config.scene.sceneAmbient.x );
+			glUniform1i( locNumptLightsBox, numPointLights );
+
+			for (int i = 0; i < numPointLights; ++i) {
+				auto const& pt = config.scene.lights[static_cast<std::size_t>( i )];
+				glUniform3fv( locPtPosBox[i], 1, &pt.position.x );
+				glUniform3fv( locPtColBox[i], 1, &pt.color.x );
+			}
+
+			GLuint const effectiveNightBox = (nightBox != 0 ) ? nightBox : dayBox;
+			glActiveTexture( GL_TEXTURE1); 
+			glBindTexture( GL_TEXTURE_CUBE_MAP, dayBox );
+			glUniform1i( locSkyBoxBox , 1 );
+
+			glActiveTexture( GL_TEXTURE2 ); 
+			glBindTexture( GL_TEXTURE_CUBE_MAP, effectiveNightBox );
+			glUniform1i( locNightBoxBox , 2 );
+
+			glUniform1f( locNightMixBox, activeNightMix );
+
+			for ( auto const& part : customHut.parts ) {
+				glActiveTexture( GL_TEXTURE0 );
+				glBindTexture( GL_TEXTURE_2D, part.diffuseTex );
+				glUniform1i( locDiffuseMapBox, 0);
+				glUniform3fv( locKaBox, 1, part.Ka.data());
+				glUniform3fv( locKdBox, 1, part.Kd.data());
+				glUniform3fv( locKsBox, 1, part.Ks.data());
+				glUniform1f( locShininessBox, part.Ns);
+				glUniform1i( locEnableReflectionBox, (config.features.reflections && part.hasReflection) ? 1 : 0);
+
+				glBindVertexArray( part.vao );
+				
+				glDrawArrays( GL_TRIANGLES, 0, part.vertexCount );
+
+			}
+
+			glActiveTexture( GL_TEXTURE2 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, 0 );
+			glActiveTexture( GL_TEXTURE1 );
+			glBindTexture( GL_TEXTURE_CUBE_MAP, 0 );
+			glActiveTexture( GL_TEXTURE0 );
+
+			glBindVertexArray( 0 );
+			glUseProgram( 0 );
+
+			glEnable(GL_CULL_FACE);
+		}
 
 
 		OGL_CHECKPOINT_DEBUG();
@@ -1022,24 +1385,37 @@ int main( int aArgc, char* aArgv[] ) try
 	//TODO: additional cleanup
 
 	glDeleteVertexArrays( 1, &vao );
-
-	glDeleteBuffers( 1, &NormalVBO );
-	glDeleteBuffers( 1, &positionVBO );
-	glDeleteBuffers( 1, &texCoordVBO );
 	
 	glDeleteTextures(1, &tex );
-	if (box != 0) {
-		glDeleteTextures(1, &box );
-		glDeleteBuffers( 1, &boxVBO );
-		glDeleteBuffers( 1, &boxVAO );
+	if (whiteTex != 0 ) {
+		glDeleteTextures( 1, &whiteTex);
+		whiteTex = 0;
+	}
+	if (boxVAO != 0 ) {
+		glDeleteVertexArrays( 1, &boxVAO);
+		boxVAO = 0;
+	}
+	if (boxVBO != 0 ) {
+		glDeleteVertexArrays( 1, &boxVBO);
+		boxVBO = 0;
 	}
 	if (nightBox != 0) {
 		glDeleteTextures(1, &nightBox);
 		nightBox = 0;
-	} else {
+	} 
+	if (dayBox != 0 ){
 		glDeleteTextures(1, &dayBox);
 		dayBox = 0;
 	}
+
+	for ( auto& model : extraModels ) {
+		destroy_model_asset( model );
+	}
+	extraModels.clear();
+	destroy_model_asset( customHut );
+
+
+	
 	
 	return 0;
 }
@@ -1069,7 +1445,7 @@ namespace
 
 		if( auto* state = static_cast<InputState*>(glfwGetWindowUserPointer( aWindow )) )
 		{
-			if( process_key( *state, aKey, aAct, aWindow ) )
+			process_key( *state, aKey, aAct, aWindow );
 			if (aKey == GLFW_KEY_P && aAct == GLFW_PRESS) {
 				state->timePause = !state->timePause;
 				return;
